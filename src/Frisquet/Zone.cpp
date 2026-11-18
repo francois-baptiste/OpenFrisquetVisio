@@ -21,11 +21,11 @@ String nomRegime(Zone::MODE_ZONE mode, byte options) {
     return "None";
 }
 // Le bloc zone A154 code Confort/Réduit/Hors Gel par pas de 0,5 °C (temperature8).
-bool pasDemiDegre(float temperature) {
+inline bool pasDemiDegre(float temperature) {
     return fabsf(temperature * 2 - roundf(temperature * 2)) < 0.01f;
 }
-bool temperatureProfilValide(float temperature) {
-    return isfinite(temperature) && temperature >= 5 && temperature <= 30 && pasDemiDegre(temperature);
+inline bool temperatureProfilValide(float temperature) {
+    return std::isfinite(temperature) && temperature >= 5 && temperature <= 30 && pasDemiDegre(temperature);
 }
 }
 

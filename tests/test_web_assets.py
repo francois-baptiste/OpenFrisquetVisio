@@ -23,6 +23,7 @@ STATIC_FILENAMES = {
     "COMMANDE_ZONE_JS": "commande-zone.js",
     "THEME_CSS": "theme.css", "THEME_JS": "theme.js", "SESSION_JS": "session.js", "INDEX_HTML": "index.html",
     "SETTINGS_HTML": "settings.html", "PROGRAMMING_HTML": "programming.html",
+    "SATELLITE_HTML": "satellite.html",
     "LOGS_HTML": "logs.html", "MEMORY_HTML": "memory.html",
     "RADIO_LOGS_HTML": "radio-logs.html", "LOGO_PNG": "logo.png",
 }

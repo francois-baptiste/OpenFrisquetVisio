@@ -117,7 +117,7 @@
       </section>
     </div>
 
-    <div class="section-head"><h2>🛋️ Zones de chauffage</h2><a class="btn" href="/programming">Programmation</a></div><section class="zones" id="zones"><div class="empty">Chargement des zones…</div></section>
+    <div class="section-head"><h2>🛋️ Zones de chauffage</h2><div class="actions"><a class="btn" id="satelliteLink" href="/satellite" hidden>Satellite virtuel</a><a class="btn" href="/programming">Programmation</a></div></div><section class="zones" id="zones"><div class="empty">Chargement des zones…</div></section>
 
     <details class="panel consumption" id="dailyConsumption" data-machine="chaudiere">
       <summary>Consommation quotidienne</summary>
@@ -183,6 +183,7 @@
     }
     function renderZones(zones,mesuresPac=null){
       const container=$("#zones");const enabled=(zones||[]).filter(zone=>zone.enabled);
+      $("#satelliteLink").hidden=!enabled.some(zone=>zone.source==="Satellite virtuel");
       if(!enabled.length){container.innerHTML='<div class="empty">Aucune zone de chauffage n’est activée.</div>';return}
       container.innerHTML=enabled.map(zone=>`<article class="zone"><div class="zone-head"><div class="zone-title"><span>🛋️</span><h3>Zone ${zone.id}</h3></div><span class="mode">${zone.mode||"Inconnu"}${zone.boost&&zone.mode!=="Boost"?" · Boost":""}</span></div><div class="zone-values"><div class="zone-value"><span>Ambiance</span><strong>${value(zone.ambientTemperature,"°C")}</strong></div><div class="zone-value"><span>Consigne</span><strong>${value(zone.setpointTemperature,"°C")}</strong></div><div class="zone-value"><span>Départ</span><strong>${value(zone.flowTemperature,"°C")}</strong></div><div class="zone-value"><span>Consigne départ</span><strong>${value(zone.flowSetpointTemperature,"°C")}</strong></div>${mesuresPac?valeursPacZone(zone,mesuresPac):""}</div><div class="zone-source">Source : ${zone.source||"inconnue"}</div><suivi-commande-zone data-zone="${zone.id}"></suivi-commande-zone></article>`).join("")
       for(const carte of container.querySelectorAll?.("suivi-commande-zone") || []) {

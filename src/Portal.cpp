@@ -388,6 +388,9 @@ void Portal::begin(bool startApFallbackIfNoWifi) {
   onAuthenticated("/api/programming", HTTP_GET, &Portal::handleGetProgrammation);
   onAuthenticated("/api/commande/reessayer", HTTP_POST, &Portal::handleReessaiZone);
   onAuthenticated("/api/programming", HTTP_POST, &Portal::handlePostProgrammation);
+  onAuthenticated("/satellite", HTTP_GET, &Portal::handleSatellitePage);
+  onAuthenticated("/api/satellite", HTTP_GET, &Portal::handleGetSatellite);
+  onAuthenticated("/api/satellite", HTTP_POST, &Portal::handlePostSatellite);
   onAuthenticated("/api/config", HTTP_GET, &Portal::handleGetConfig);
   onAuthenticated("/api/config", HTTP_POST, &Portal::handlePostConfig);
   onAuthenticated("/api/reboot", HTTP_POST, &Portal::handleReboot);
@@ -605,6 +608,198 @@ void Portal::handlePostProgrammation() {
        zone.programmationEnvoiEnAttente() ? "envoi Connect en attente" : "programme local");
   _srv.send(200, "application/json; charset=utf-8", "{\"ok\":true,\"revision\":\"" + programmationRevision(zone)
        + "\",\"pending\":" + String(zone.programmationEnvoiEnAttente() ? "true" : "false") + "}");
+}
+
+// -------------------- Satellite virtuel --------------------
+
+static String satelliteReadOnlyReason(Zone& zone, bool enabled) {
+  if(!enabled) return "Cette zone est désactivée.";
+  if(zone.getSource() == Zone::SOURCE::CONNECT) return "Zone pilotée par le Connect : réglages en lecture seule sur cette page.";
+  if(zone.getSource() != Zone::SOURCE::SATELLITE_VIRTUEL) return "Zone pilotée par un satellite physique : lecture seule.";
+  if(!zone.pilotageDisponible()) return "Pilotage inactif pour cette zone.";
+  return "";
+}
+
+// Heure chaudière (TimeLib, heure locale) : ne pas la présenter comme UTC.
+static String jsonHeureLocale(uint32_t date) {
+  if(!date) return "null";
+  const time_t t = date;
+  char texte[24];
+  snprintf(texte, sizeof(texte), "\"%02d/%02d/%04d %02d:%02d\"", day(t), month(t), year(t), hour(t), minute(t));
+  return String(texte);
+}
+
+static String satelliteZoneJson(FrisquetManager& manager, uint8_t index) {
+  auto& cfg = manager.config();
+  Zone* zones[] = {&manager.connect().getZone1(), &manager.connect().getZone2(), &manager.connect().getZone3()};
+  Satellite* satellites[] = {&manager.satelliteZ1(), &manager.satelliteZ2(), &manager.satelliteZ3()};
+  const bool enabled[] = {cfg.useZone1(), cfg.useZone2(), cfg.useZone3()};
+  Zone& zone = *zones[index];
+  const String reason = satelliteReadOnlyReason(zone, enabled[index]);
+  const bool virtuel = zone.getSource() == Zone::SOURCE::SATELLITE_VIRTUEL;
+  const uint8_t capacites = zone.capacitesPilotage();
+  const char* source = zone.getSource() == Zone::SOURCE::CONNECT ? "Connect"
+      : virtuel ? "Satellite virtuel" : "Satellite physique";
+  const uint32_t ambiante = zone.getDerniereAmbiante();
+  const bool derogation = zone.derogationActive();
+
+  String json;
+  json.reserve(640);
+  json = "{\"id\":" + String(index + 1);
+  json += ",\"enabled\":" + String(enabled[index] ? "true" : "false");
+  json += ",\"source\":\"" + String(source) + "\"";
+  json += ",\"editable\":" + String(reason.isEmpty() ? "true" : "false");
+  json += ",\"reason\":\"" + jsonEscape(reason) + "\"";
+  json += ",\"associated\":" + String(!virtuel || satellites[index]->estAssocie() ? "true" : "false");
+  json += ",\"mode\":\"" + jsonEscape(zone.getNomMode()) + "\"";
+  json += ",\"regime\":\"" + jsonEscape(zone.getNomRegime()) + "\"";
+  json += ",\"boost\":" + String(zone.boostActif() ? "true" : "false");
+  json += ",\"autoAvailable\":" + String((capacites & 2) ? "true" : "false");
+  json += ",\"derogationAvailable\":" + String((capacites & 4) ? "true" : "false");
+  json += ",\"derogation\":" + String(derogation ? "true" : "false");
+  json += ",\"derogationEnd\":" + (derogation ? jsonHeureLocale(zone.getDerogationFin()) : String("null"));
+  json += ",\"setpoint\":" + jsonFloat(zone.getTemperatureConsigne());
+  json += ",\"ambient\":" + jsonFloat(zone.getTemperatureAmbiante());
+  json += ",\"ambientAgeSec\":" + (ambiante ? String((millis() - ambiante) / 1000) : String("null"));
+  json += ",\"comfort\":" + jsonFloat(zone.getTemperatureConfort());
+  json += ",\"reduced\":" + jsonFloat(zone.getTemperatureReduit());
+  json += ",\"frostProtection\":" + jsonFloat(zone.getTemperatureHorsGel());
+  json += ",\"boostOffset\":" + jsonFloat(zone.getTemperatureBoost());
+  json += ",\"lastSentSec\":" + (zone.getLastEnvoi() ? String((millis() - zone.getLastEnvoi()) / 1000) : String("null"));
+  json += ",\"sendPending\":" + String(virtuel && zone.getLastChange() > zone.getLastEnvoi() ? "true" : "false");
+  return json + "}";
+}
+
+void Portal::handleSatellitePage() {
+  sendStaticAsset(WebAssets::SATELLITE_HTML);
+}
+
+void Portal::handleGetSatellite() {
+  String json;
+  json.reserve(2200);
+  json = "{\"ok\":true,\"clock\":";
+  json += timeStatus() != timeNotSet && year() >= 2020 ? jsonHeureLocale(now()) : String("null");
+  json += ",\"zones\":[";
+  for(uint8_t i = 0; i < 3; ++i) {
+    if(i) json += ",";
+    json += satelliteZoneJson(_frisquetManager, i);
+  }
+  json += "]}";
+  _srv.sendHeader("Cache-Control", "no-store");
+  _srv.send(200, "application/json; charset=utf-8", json);
+}
+
+// Champ numérique facultatif : absent = NAN, illisible = false.
+static bool satelliteNombre(JsonVariantConst valeur, float& sortie) {
+  sortie = NAN;
+  if(valeur.isNull()) return true;
+  if(valeur.is<float>()) { sortie = valeur.as<float>(); return isfinite(sortie); }
+  if(!valeur.is<const char*>()) return false;
+  String texte = valeur.as<const char*>();
+  texte.trim();
+  texte.replace(',', '.');
+  if(texte.isEmpty()) return true;
+  char* end = nullptr;
+  sortie = strtof(texte.c_str(), &end);
+  return end != texte.c_str() && *end == '\0' && isfinite(sortie);
+}
+
+// Corps JSON ({"zone":1,"comfort":20.5,...}) ou paramètres de formulaire/URL
+// de mêmes noms. Les champs absents restent inchangés.
+void Portal::handlePostSatellite() {
+  JsonDocument doc;
+  const String body = _srv.hasArg("plain") ? _srv.arg("plain") : String();
+  if(body.length() && body[0] == '{') {
+    if(body.length() > 512 || deserializeJson(doc, body) || !doc.is<JsonObject>()) {
+      _srv.send(400, "application/json; charset=utf-8", "{\"ok\":false,\"err\":\"JSON invalide.\"}");
+      return;
+    }
+  } else {
+    for(const char* champ : {"zone", "comfort", "reduced", "frostProtection", "boostOffset", "ambient", "mode"}) {
+      if(_srv.hasArg(champ)) doc[champ] = _srv.arg(champ);
+    }
+  }
+  auto refuser = [this](int status, const String& message) {
+    _srv.send(status, "application/json; charset=utf-8", "{\"ok\":false,\"err\":\"" + jsonEscape(message) + "\"}");
+  };
+
+  float numero;
+  if(!satelliteNombre(doc["zone"], numero) || (numero != 1 && numero != 2 && numero != 3)) {
+    refuser(400, "Zone invalide.");
+    return;
+  }
+  const uint8_t index = static_cast<uint8_t>(numero) - 1;
+  auto& cfg = _frisquetManager.config();
+  const bool enabled[] = {cfg.useZone1(), cfg.useZone2(), cfg.useZone3()};
+  Zone* zones[] = {&_frisquetManager.connect().getZone1(), &_frisquetManager.connect().getZone2(), &_frisquetManager.connect().getZone3()};
+  Zone& zone = *zones[index];
+  const String reason = satelliteReadOnlyReason(zone, enabled[index]);
+  if(!reason.isEmpty()) {
+    refuser(409, reason);
+    return;
+  }
+
+  float confort, reduit, horsGel, boost, ambiante;
+  if(!satelliteNombre(doc["comfort"], confort) || !satelliteNombre(doc["reduced"], reduit)
+     || !satelliteNombre(doc["frostProtection"], horsGel) || !satelliteNombre(doc["boostOffset"], boost)
+     || !satelliteNombre(doc["ambient"], ambiante)) {
+    refuser(400, "Valeur numérique invalide.");
+    return;
+  }
+  const String mode = doc["mode"].is<const char*>() ? String(doc["mode"].as<const char*>()) : String();
+  if(!doc["mode"].isNull() && mode.isEmpty()) {
+    refuser(400, "Mode invalide.");
+    return;
+  }
+  if(isnan(confort) && isnan(reduit) && isnan(horsGel) && isnan(boost) && isnan(ambiante) && mode.isEmpty()) {
+    refuser(400, "Aucun réglage fourni.");
+    return;
+  }
+
+  // Contrôler les températures et le mode avant toute modification : seul un
+  // supplément Boost ou une ambiante hors bornes peut encore être refusé,
+  // et ils sont appliqués en premier.
+  const char* erreur = Zone::verifierTemperatures(
+      isnan(confort) ? zone.getTemperatureConfort() : confort,
+      isnan(reduit) ? zone.getTemperatureReduit() : reduit,
+      isnan(horsGel) ? zone.getTemperatureHorsGel() : horsGel);
+  if(erreur) {
+    refuser(400, erreur);
+    return;
+  }
+  if(!mode.isEmpty()) {
+    const uint8_t capacites = zone.capacitesPilotage();
+    const bool derogation = mode.equalsIgnoreCase("Dérogation Confort") || mode.equalsIgnoreCase("Dérogation Réduit");
+    bool connu = derogation;
+    for(const char* nom : {"Auto", "Confort", "Réduit", "Hors Gel", "Boost"}) connu |= mode.equalsIgnoreCase(nom);
+    if(!connu) {
+      refuser(400, "Mode inconnu.");
+      return;
+    }
+    if(mode.equalsIgnoreCase("Auto") && !(capacites & 2)) {
+      refuser(409, "Auto indisponible : programme ou horloge chaudière inconnus.");
+      return;
+    }
+    if(derogation && !(capacites & 4)) {
+      refuser(409, "Dérogation indisponible : programme, horloge ou prochain changement inconnus.");
+      return;
+    }
+  }
+  if(!isnan(ambiante)) zone.appliquerTemperatureAmbiante(ambiante, &erreur);
+  if(!erreur && !isnan(boost)) zone.appliquerTemperatureBoost(boost, &erreur);
+  if(!erreur && !(isnan(confort) && isnan(reduit) && isnan(horsGel))) zone.appliquerTemperatures(confort, reduit, horsGel, &erreur);
+  if(erreur) {
+    refuser(400, erreur);
+    return;
+  }
+  if(!mode.isEmpty() && !zone.appliquerPreset(mode)) {
+    refuser(409, "Mode refusé : définissez d'abord les températures de la zone (et le supplément pour Boost).");
+    return;
+  }
+
+  info("[PORTAIL] Réglages du satellite virtuel Z%d enregistrés.", index + 1);
+  _srv.sendHeader("Cache-Control", "no-store");
+  _srv.send(200, "application/json; charset=utf-8", "{\"ok\":true,\"zone\":" + satelliteZoneJson(_frisquetManager, index) + "}");
 }
 
 void Portal::handleLogo() {

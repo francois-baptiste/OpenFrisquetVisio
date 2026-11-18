@@ -50,6 +50,17 @@ class Zone {
         bool pilotageDisponible() const { return _pilotageActif; }
         bool appliquerPreset(const String& preset);
         bool appliquerConsigne(float temperature);
+        // Réglages communs aux commandes MQTT et au portail. NAN = inchangé.
+        // En cas de refus, *erreur reçoit un message destiné à l'utilisateur.
+        bool appliquerTemperatures(float confort, float reduit, float horsGel, const char** erreur = nullptr);
+        bool appliquerTemperatureBoost(float temperature, const char** erreur = nullptr);
+        bool appliquerTemperatureAmbiante(float temperature, const char** erreur = nullptr);
+        static const char* verifierTemperatures(float confort, float reduit, float horsGel);
+        // Bits : 1 pilotage, 2 Auto disponible, 4 dérogation disponible.
+        uint8_t capacitesPilotage() const;
+        uint32_t getDerogationFin() const { return _derogationFin; }
+        uint32_t getDerniereAmbiante() const { return _derniereAmbiante; }
+        String getNomRegime();
         void confirmerMode(MODE_ZONE mode, byte options);
         void confirmerMode() { confirmerMode(_mode, _modeOptions); }
         MqttManager& mqtt() { return _mqtt; }
@@ -136,6 +147,7 @@ class Zone {
         bool _mqttConnecte = false;
         uint8_t _capacitesPubliees = 0xFF;
         uint32_t _derogationFin = 0;
+        uint32_t _derniereAmbiante = 0;   // millis() de la dernière saisie locale, 0 si aucune
         MODE_ZONE _modeObserve = MODE_ZONE::INCONNU;
         byte _optionsObservees = 0;
         MqttManager& _mqtt;

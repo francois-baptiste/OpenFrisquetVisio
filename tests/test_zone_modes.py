@@ -90,6 +90,7 @@ unsigned hour(time_t t){return gmtime(&t)->tm_hour;}
 unsigned minute(time_t t){return gmtime(&t)->tm_min;}
 unsigned second(time_t t){return gmtime(&t)->tm_sec;}
 void info(const char*,...){}
+void debug(const char*,...){}
 namespace std { template<class T> T min(T a,T b){return a<b?a:b;} template<class T> T max(T a,T b){return a>b?a:b;} }
 '''
 class_code = re.sub(r'^#.*\n', '', header, flags=re.M).replace('    private:', '    public:')
@@ -103,8 +104,11 @@ methods = [
     'void Zone::actualiserConsigne(', 
     'bool Zone::appliquerPreset(', 'bool Zone::appliquerConsigne(', 'void Zone::loop(', 'void Zone::confirmerMode(MODE_ZONE',
     'void Zone::publierMode(', 'void Zone::actualiserDecouverte(',
+    'uint8_t Zone::capacitesPilotage(', 'const char* Zone::verifierTemperatures(',
+    'bool Zone::appliquerTemperatures(', 'bool Zone::appliquerTemperatureBoost(',
+    'bool Zone::appliquerTemperatureAmbiante(', 'String Zone::getNomRegime(',
 ]
-for name in ['Confort','Reduit','HorsGel','Consigne','Boost']:
+for name in ['Confort','Reduit','HorsGel','Consigne','Boost','Ambiante']:
     methods += [f'void Zone::setTemperature{name}(', f'float Zone::getTemperature{name}(']
 helpers = source[source.index('namespace {\nString nomPreset'):source.index('void Zone::loadConfig()')]
 code = prefix + '\n#include "Frisquet/ZoneProgram.h"\n' + class_code + '\n' + helpers
@@ -300,6 +304,49 @@ int main(){
     physical.setPilotageActif(true);assert(!physical.appliquerPreset("Auto"));
     assert(physical.appliquerPreset("Boost"));assert(physical._mqttEntities.mode.value=="Dérogation Réduit");
     physical.confirmerMode();assert(physical._mqttEntities.mode.value=="Boost");
+    // Réglages partagés MQTT/portail : validation, ordre Hors Gel <= Réduit <= Confort.
+    Zone settings(8,mqtt);initialize(settings,Zone::SATELLITE_VIRTUEL);
+    assert(settings.appliquerPreset("Confort"));
+    const char* refus=nullptr;
+    assert(settings.appliquerTemperatures(21.5,18,7.5,&refus));assert(!refus);
+    assert(settings.getTemperatureConfort()==21.5f&&settings.getTemperatureReduit()==18&&settings.getTemperatureHorsGel()==7.5f);
+    assert(settings.getTemperatureConsigne()==21.5f);
+    uint32_t change=settings.getLastChange();
+    assert(!settings.appliquerTemperatures(21.3,NAN,NAN,&refus));assert(refus);
+    assert(settings.getTemperatureConfort()==21.5f);assert(settings.getLastChange()==change);
+    refus=nullptr;assert(!settings.appliquerTemperatures(31,NAN,NAN,&refus));assert(refus);
+    refus=nullptr;assert(!settings.appliquerTemperatures(4.5,NAN,NAN,&refus));assert(refus);
+    refus=nullptr;assert(!settings.appliquerTemperatures(17.5,NAN,NAN,&refus));assert(refus); // < Réduit
+    refus=nullptr;assert(!settings.appliquerTemperatures(NAN,NAN,18.5,&refus));assert(refus); // > Réduit
+    refus=nullptr;assert(!settings.appliquerTemperatures(NAN,NAN,NAN,&refus));assert(refus);
+    assert(settings.appliquerTemperatures(17,16,8));                // triplet complet cohérent
+    assert(settings.getTemperatureConsigne()==17);assert(settings.getLastChange()!=change);
+    assert(settings.appliquerTemperatures(NAN,NAN,16));             // égalités autorisées
+    assert(!settings.appliquerTemperatures(20,20.5,NAN));
+    assert(!Zone::verifierTemperatures(NAN,NAN,NAN));
+    // Boost : supplément 0,5–5 °C, consigne plafonnée à 30 °C.
+    assert(settings.appliquerTemperatures(28,16,8));
+    assert(settings.appliquerPreset("Boost"));assert(settings.getTemperatureConsigne()==30);
+    change=settings.getLastChange();
+    assert(settings.appliquerTemperatureBoost(1.5));assert(settings.getTemperatureBoost()==1.5f);
+    assert(settings.getTemperatureConsigne()==29.5f);assert(settings.getLastChange()!=change);
+    assert(!settings.appliquerTemperatureBoost(0));assert(!settings.appliquerTemperatureBoost(5.5));
+    assert(!settings.appliquerTemperatureBoost(1.2));assert(settings.getTemperatureBoost()==1.5f);
+    // Ambiante : virtuel uniquement, sans déclencher d'envoi direct.
+    change=settings.getLastChange();
+    assert(settings.appliquerTemperatureAmbiante(19.46));assert(fabsf(settings.getTemperatureAmbiante()-19.5f)<0.001f);
+    assert(settings.getDerniereAmbiante());assert(settings.getLastChange()==change);
+    assert(!settings.appliquerTemperatureAmbiante(NAN));assert(!settings.appliquerTemperatureAmbiante(60));
+    assert(settings.appliquerTemperatureAmbiante(-3));
+    assert(settings.getNomRegime()=="Confort");
+    assert(settings.appliquerPreset("Hors Gel"));assert(settings.getNomRegime()=="Hors Gel");
+    assert(settings.getTemperatureConsigne()==8);
+    settings.setPilotageActif(false);
+    refus=nullptr;assert(!settings.appliquerTemperatures(20,NAN,NAN,&refus));assert(refus);
+    assert(!settings.appliquerTemperatureBoost(2));
+    assert((settings.capacitesPilotage()&1)==0);
+    Zone listened(8,mqtt);initialize(listened,Zone::SATELLITE_PHYSIQUE);
+    assert(!listened.appliquerTemperatureAmbiante(20));
     Config cfg;Connect bridge;
     assert(programmationReadOnlyReason(cfg,bridge,z,true)=="");
     assert(!(programmationReadOnlyReason(cfg,bridge,z,false)==""));

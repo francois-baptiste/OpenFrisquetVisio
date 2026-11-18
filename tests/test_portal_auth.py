@@ -25,7 +25,7 @@ def extract(signature):
 
 
 methods = [extract(signature) for signature in (
-    "String Portal::sessionCookie(", "bool Portal::isAuthenticated(",
+    "String Portal::sessionCookie(", "bool Portal::isAuthenticated(", "bool Portal::isBasicAuthenticated(",
     "bool Portal::requireAuthentication(", "void Portal::createSession(",
     "void Portal::clearSessions(", "void Portal::sendLoginPage(",
     "void Portal::handleLoginPage(", "void Portal::handleLogin(",
@@ -118,7 +118,7 @@ struct Callback {
 struct WebServer {
     struct Route { String uri;HTTPMethod method=HTTP_GET;Callback handler,upload; } routes[40];
     size_t count=0;Callback notFound;bool cookiesCollected=false,etagsCollected=false;
-    String requestUri,cookie,ifNoneMatch,password,newPassword,confirmation,location,cookieOut,cache,etag,encoding,type,body;
+    String requestUri,cookie,authorization,ifNoneMatch,password,newPassword,confirmation,location,cookieOut,cache,etag,encoding,type,body;
     int code=0;size_t contentLength=0;HTTPMethod requestMethod=HTTP_GET;
     void collectHeaders(const char** keys,size_t n){
         for(size_t i=0;i<n;++i){cookiesCollected|=!strcmp(keys[i],"Cookie");etagsCollected|=!strcmp(keys[i],"If-None-Match");}
@@ -131,6 +131,7 @@ struct WebServer {
     String header(const char* name){
         if(!strcmp(name,"Cookie"))return cookie;
         if(!strcmp(name,"If-None-Match"))return ifNoneMatch;
+        if(!strcmp(name,"Authorization"))return authorization;
         return String();
     }
     HTTPMethod method(){return requestMethod;}
@@ -156,7 +157,7 @@ struct WebServer {
         code=status;type=contentType?contentType:"";body=content;
     }
     void prepare(const char* uri,HTTPMethod method,const String& cookies=String()){
-        requestUri=uri;requestMethod=method;cookie=cookies;ifNoneMatch=String();
+        requestUri=uri;requestMethod=method;cookie=cookies;ifNoneMatch=String();authorization=String();
         code=0;contentLength=0;type=String();body=String();location=String();cookieOut=String();cache=String();etag=String();encoding=String();
         password=String();newPassword=String();confirmation=String();
     }
@@ -169,6 +170,18 @@ uint64_t nowMs=100;uint32_t millis(){return static_cast<uint32_t>(nowMs);}
 int64_t esp_timer_get_time(){return nowMs*1000;}
 void esp_fill_random(void* buffer,size_t n){static uint8_t seed=1;auto* p=static_cast<uint8_t*>(buffer);for(size_t i=0;i<n;++i)p[i]=seed+i;++seed;}
 void info(const char*,...){}
+int mbedtls_base64_decode(unsigned char* dst,size_t dlen,size_t* olen,const unsigned char* src,size_t slen){
+    static const char* table="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    if(slen%4)return -1;
+    size_t n=0;unsigned bits=0,count=0;
+    for(size_t i=0;i<slen;++i){
+        if(src[i]=='='){if(i+2<slen)return -1;continue;}
+        const char* c=strchr(table,src[i]);if(!c||!src[i])return -1;
+        bits=(bits<<6)|unsigned(c-table);count+=6;
+        if(count>=8){count-=8;if(n>=dlen)return -1;dst[n++]=(unsigned char)(bits>>count);}
+    }
+    *olen=n;return 0;
+}
 namespace WebAssets {
 struct StaticAsset{const uint8_t* gzipData;size_t gzipSize;const char* etag;const char* contentType;};
 const uint8_t* bytes(const char* text){return reinterpret_cast<const uint8_t*>(text);}
@@ -255,6 +268,20 @@ int main(){
     nowMs+=(1ULL<<32);assert(!authenticated(p,cookie));
     p.clearSessions();nowMs=1000;cookie=login(p,"changed");
     for(int i=0;i<4;++i){++nowMs;login(p,"changed");}assert(!authenticated(p,cookie));
+    // HTTP Basic (mot de passe du portail, utilisateur libre) : /api/satellite uniquement.
+    auto basic=[&](const char* uri,const char* credentials){p._srv.prepare(uri,HTTP_GET);p._srv.authorization=credentials;return p.requireAuthentication();};
+    p._failedLogins=0;p._loginBlocked=false;
+    assert(basic("/api/satellite","Basic b2Z2OmNoYW5nZWQ="));          // ofv:changed
+    assert(basic("/api/satellite","Basic YW55dXNlcjpjaGFuZ2Vk"));      // anyuser:changed
+    assert(!basic("/api/config","Basic b2Z2OmNoYW5nZWQ="));assert(p._srv.code==401);
+    assert(!basic("/api/satellite","Bearer b2Z2OmNoYW5nZWQ="));
+    assert(!basic("/api/satellite","Basic !!!!"));
+    assert(!basic("/api/satellite","Basic Y2hhbmdlZA=="));             // changed, sans ':'
+    p._failedLogins=0;
+    for(int i=0;i<5;++i)assert(!basic("/api/satellite","Basic b2Z2OndvcmNn")); // ofv:worcg
+    assert(p._loginBlocked);assert(!basic("/api/satellite","Basic b2Z2OmNoYW5nZWQ="));
+    nowMs+=30000;assert(basic("/api/satellite","Basic b2Z2OmNoYW5nZWQ="));assert(!p._loginBlocked);
+    puts("OK: HTTP Basic on /api/satellite only, with shared lockout");
     puts("OK: password-only login, persistence, protected routes/uploads, sessions, logout, expiry, password changes and asset and page revalidation");
 }
 '''

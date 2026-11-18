@@ -83,6 +83,7 @@ private:
 
   // Utils
   bool isAuthenticated();
+  bool isBasicAuthenticated();
   bool requireAuthentication();
   String sessionCookie();
   void createSession();

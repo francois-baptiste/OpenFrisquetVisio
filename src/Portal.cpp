@@ -10,6 +10,7 @@
 #include <cstring>
 #include <esp_system.h>
 #include <esp_timer.h>
+#include <mbedtls/base64.h>
 #include "Frisquet/NetworkID.h" 
 #include "Version.h"
 #include "generated/WebAssets.h"
@@ -236,9 +237,37 @@ bool Portal::isAuthenticated() {
   return false;
 }
 
+// Authentification HTTP Basic (mot de passe du portail, nom d'utilisateur
+// libre), réservée à /api/satellite pour les clients sans cookie, comme un
+// script qui pousse la température ambiante. Aucun défi WWW-Authenticate
+// n'est envoyé : le navigateur ne mémorise donc jamais ces identifiants.
+bool Portal::isBasicAuthenticated() {
+  const String header = _srv.header("Authorization");
+  if (!header.startsWith("Basic ") || header.length() > 200) return false;
+  if (_loginBlocked && millis() - _loginBlockedAt < 30000UL) return false;
+  if (_loginBlocked) { _loginBlocked = false; _failedLogins = 0; }
+  unsigned char decoded[150];
+  size_t length = 0;
+  const String encoded = header.substring(6);
+  if (mbedtls_base64_decode(decoded, sizeof(decoded) - 1, &length,
+                            reinterpret_cast<const unsigned char*>(encoded.c_str()), encoded.length()) != 0) return false;
+  decoded[length] = '\0';
+  const char* separator = strchr(reinterpret_cast<const char*>(decoded), ':');
+  if (separator && separator[1] && _frisquetManager.config().portalPassword() == separator + 1) {
+    _failedLogins = 0;
+    return true;
+  }
+  if (++_failedLogins >= 5) {
+    _loginBlocked = true;
+    _loginBlockedAt = millis();
+  }
+  return false;
+}
+
 bool Portal::requireAuthentication() {
   _srv.sendHeader("Cache-Control", "no-store");
   if (isAuthenticated()) return true;
+  if (_srv.uri() == "/api/satellite" && isBasicAuthenticated()) return true;
   if (_srv.uri().startsWith("/api/")) {
     _srv.send(401, "application/json; charset=utf-8",
               "{\"ok\":false,\"err\":\"Authentification requise\"}");

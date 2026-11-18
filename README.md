@@ -84,6 +84,7 @@ créneau ; avant synchronisation, le cycle utilise le temps depuis le démarrage
 - Configuration du **WiFi** et du **MQTT**
 - **Apparence du portail** : choix Clair, Sombre ou Auto dans **Paramètres → Système**. Auto utilise l’heure locale du navigateur : clair de 7 h à 20 h, sombre le reste du temps. Le choix est appliqué immédiatement sur toutes les pages, connexion comprise, et mémorisé par navigateur sans redémarrage de l’appareil.
 - **Programmation hebdomadaire** : créneaux Confort/Réduit de 30 minutes, copie de journées et sauvegarde persistante pour les zones pilotées par un Connect actif ou un satellite virtuel. Accessible depuis le tableau de bord ou `/programming`.
+- **Satellite virtuel** (`/satellite`) : consignes Confort, Réduit, Hors Gel et supplément Boost, mode (Auto, Confort, Réduit, Hors Gel, Boost, dérogations), température ambiante et état en direct, sans Home Assistant ni MQTT. Voir [Pilotage du satellite virtuel depuis le portail](#-pilotage-du-satellite-virtuel-depuis-le-portail).
 - Visualisation des **logs**
 - Informations système et réseau
 - Envoi de trame radio personnalisée (debug)
@@ -104,6 +105,80 @@ pilotées par un satellite virtuel sont affichées en lecture seule.
 Les tests du codage des demi-heures et de la sauvegarde se lancent avec
 `node --test tests/programming.test.mjs` et
 `python3 tests/test_programming_state.py` (compilateur C++ requis).
+
+### 🛰️ Pilotage du satellite virtuel depuis le portail
+
+La page **Satellite virtuel** (`/satellite`, lien sur le tableau de bord dès
+qu'une zone utilise un satellite virtuel) affiche une carte par zone activée :
+
+- **État en direct** (rafraîchi toutes les 5 s) : consigne active, régime actif
+  (Confort/Réduit/Hors Gel), mode actif, température ambiante et âge de la
+  dernière mesure, dérogation en cours et son échéance (heure chaudière),
+  dernier envoi radio.
+- **Mode** : Auto, Confort, Réduit, Hors Gel, Boost, Dérogation Confort,
+  Dérogation Réduit. Même logique que le thermostat MQTT (`Zone::appliquerPreset`) :
+  Auto et les dérogations exigent un programme connu et l'heure chaudière.
+- **Températures** : Confort, Réduit, Hors Gel (5 à 30 °C, pas de 0,5 °C,
+  Hors Gel ≤ Réduit ≤ Confort) et supplément Boost (0,5 à 5 °C ; consigne Boost
+  plafonnée à 30 °C).
+- **Température ambiante** : mesure transmise par le satellite virtuel, saisie à
+  la main ou poussée par l'API.
+
+Les changements de consigne et de mode sont persistés en NVS et envoyés aussitôt
+à la chaudière (envoi direct du satellite virtuel) ; la température ambiante
+part au prochain créneau du cycle de 10 minutes, pour ne pas émettre à chaque
+mesure. Les zones Connect, en écoute passive ou pilotées par un satellite
+physique restent en lecture seule sur cette page.
+
+Les commandes MQTT (`zN/temperatureConfort/set`, `zN/temperatureReduit/set`,
+`zN/temperatureHorsGel/set`, `zN/temperatureBoost/set`,
+`zN/temperatureAmbiante/set`, `zN/mode/set`) et le portail appellent les mêmes
+fonctions de `Zone` : une valeur hors bornes, hors pas de 0,5 °C ou qui
+inverserait l'ordre Hors Gel ≤ Réduit ≤ Confort est désormais **refusée** (elle
+était auparavant bornée). Par MQTT, modifier une seule valeur à la fois peut
+donc demander un ordre précis (par exemple baisser Réduit avant Confort).
+
+#### API REST
+
+| Méthode | Chemin | Rôle |
+|---|---|---|
+| `GET` | `/satellite` | Page de pilotage |
+| `GET` | `/api/satellite` | État et réglages des trois zones (JSON) |
+| `POST` | `/api/satellite` | Modifier une zone (JSON ou formulaire) |
+
+Champs du `POST` (tous facultatifs sauf `zone` ; un champ absent reste
+inchangé) : `zone` (1 à 3), `comfort`, `reduced`, `frostProtection`,
+`boostOffset`, `ambient`, `mode` (`Auto`, `Confort`, `Réduit`, `Hors Gel`,
+`Boost`, `Dérogation Confort`, `Dérogation Réduit`). Les températures et le mode
+sont vérifiés avant toute modification. Réponse : `{"ok":true,"zone":{…}}`, ou
+`{"ok":false,"err":"…"}` avec le code 400 (valeur invalide), 401
+(authentification) ou 409 (zone en lecture seule, Auto/dérogation indisponible).
+
+Les pages utilisent la session du portail. Pour un script ou une passerelle de
+capteurs, `/api/satellite` accepte aussi l'authentification **HTTP Basic** avec
+le mot de passe du portail (nom d'utilisateur libre ; 5 échecs bloquent 30 s,
+comme la page de connexion) :
+
+```bash
+# Pousser la mesure d'un capteur Zigbee vers la zone 1
+curl -u ofv:MOT_DE_PASSE -H 'Content-Type: application/json' \
+     -d '{"zone":1,"ambient":19.6}' http://192.168.1.184/api/satellite
+# Lire l'état
+curl -u ofv:MOT_DE_PASSE http://192.168.1.184/api/satellite
+```
+
+⚠️ **Sécurité** : le portail est en HTTP simple. Le mot de passe (formulaire ou
+Basic) et les cookies circulent en clair sur le réseau local. Changez le mot de
+passe par défaut `admin`, n'exposez jamais le portail sur Internet (pas de
+redirection de port) et préférez un VPN pour un accès distant. Toute personne
+qui connaît le mot de passe peut piloter le chauffage et installer un firmware.
+
+#### MQTT facultatif
+
+Laisser l'hôte MQTT vide (**Paramètres → MQTT**) désactive MQTT : aucune
+tentative de connexion, le tableau de bord indique « MQTT désactivé ». Avec un
+hôte renseigné mais injoignable, une tentative a lieu toutes les 15 s et peut
+bloquer jusqu'à ~3 s.
 
 ### 🔁 Mise à jour OTA
 - Portail : **Paramètres → Système → Mise à jour du firmware**.

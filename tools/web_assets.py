@@ -14,6 +14,7 @@ STATIC_ASSETS = (
     ("INDEX_HTML", "index.html", "text/html; charset=utf-8"),
     ("SETTINGS_HTML", "settings.html", "text/html; charset=utf-8"),
     ("PROGRAMMING_HTML", "programming.html", "text/html; charset=utf-8"),
+    ("SATELLITE_HTML", "satellite.html", "text/html; charset=utf-8"),
     ("LOGS_HTML", "logs.html", "text/html; charset=utf-8"),
     ("MEMORY_HTML", "memory.html", "text/html; charset=utf-8"),
     ("RADIO_LOGS_HTML", "radio-logs.html", "text/html; charset=utf-8"),

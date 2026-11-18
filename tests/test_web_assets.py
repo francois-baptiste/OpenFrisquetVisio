@@ -22,6 +22,7 @@ HEADER = "src/generated/WebAssets.h"
 STATIC_FILENAMES = {
     "THEME_CSS": "theme.css", "THEME_JS": "theme.js", "INDEX_HTML": "index.html",
     "SETTINGS_HTML": "settings.html", "PROGRAMMING_HTML": "programming.html",
+    "SATELLITE_HTML": "satellite.html",
     "LOGS_HTML": "logs.html", "MEMORY_HTML": "memory.html",
     "RADIO_LOGS_HTML": "radio-logs.html", "LOGO_PNG": "logo.png",
 }

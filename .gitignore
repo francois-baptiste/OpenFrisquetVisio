@@ -36,6 +36,7 @@ tests/*
 !tests/test_portal_logs.py
 !tests/portal_logs_test.cpp
 !tests/portal-polling.test.mjs
+!tests/portal-satellite.test.mjs
 !tests/test_boiler_firmware.py
 !tests/test_firmware_version.py
 !tests/test_boiler_identity.py

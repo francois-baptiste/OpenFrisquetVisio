@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OpenFrisquetVisio – Satellite virtuel</title>
+  <style>
+    [hidden]{display:none!important}
+    :root{--bg:#f3f6fa;--surface:#fff;--soft:#f8fafc;--text:#172033;--muted:#687386;--border:#dce3ec;--navy:#07305f;--blue:#0798df;--comfort:#e9a33b;--reduced:#e8eef6;--shadow:0 12px 32px rgba(31,48,75,.08)}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}a{color:inherit;text-decoration:none}button,input{font:inherit}button{cursor:pointer}button:disabled,input:disabled{cursor:default;opacity:.55}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+    .shell{width:min(1080px,calc(100% - 32px));margin:auto}.topbar{background:#fff;border-bottom:1px solid var(--border)}.topbar-inner{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:18px}.logo{display:block;width:250px;max-width:55vw}main{padding:30px 0 44px}h1,h2,h3,p{margin-top:0}h1{color:var(--navy);font-size:clamp(27px,4vw,36px);margin-bottom:8px}h2{color:var(--navy);font-size:20px;margin:0}h3{color:var(--navy);font-size:15px;margin:22px 0 10px}.intro{color:var(--muted);max-width:780px}
+    .panel{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:22px;box-shadow:var(--shadow);margin-top:18px}.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.between{justify-content:space-between}
+    .btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:9px 15px;border:1px solid var(--border);border-radius:12px;background:#fff;color:var(--navy);font-weight:700}.btn.primary{background:var(--navy);color:#fff;border-color:var(--navy)}.btn.selected{outline:2px solid var(--navy);outline-offset:2px}.btn.comfort{background:#fff0d7}.btn.reduced{background:var(--reduced)}
+    .status{font-size:13px;color:var(--muted)}.badge{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--border);font-size:12px;font-weight:700;color:var(--muted)}
+    .live{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}.live div{padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:var(--soft)}.live span{display:block;font-size:12px;color:var(--muted)}.live strong{display:block;color:var(--navy);font-size:18px;overflow-wrap:anywhere}.live small{display:block;color:var(--muted);font-size:12px}
+    .fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.field{display:flex;flex-direction:column;gap:5px}.field label{font-size:13px;font-weight:700}input[type=number]{width:100%;min-height:42px;padding:8px 11px;border:1px solid #cbd4df;border-radius:11px;background:#fff;color:var(--text)}
+    .hint{font-size:13px;color:var(--muted);margin:8px 0 0}.message{margin-top:14px;padding:12px 15px;border-radius:12px;background:#edf7fd;color:var(--navy)}.message.error{background:#ffebe8;color:#b42318}.message:empty{display:none}fieldset{border:0;padding:0;margin:0;min-width:0}code{font-size:12px;background:var(--soft);border:1px solid var(--border);border-radius:6px;padding:1px 5px;overflow-wrap:anywhere}
+    footer{text-align:center;color:var(--muted);font-size:12px;padding:0 16px 28px}
+    @media(max-width:760px){.live{grid-template-columns:1fr 1fr}.fields{grid-template-columns:1fr 1fr}}
+    @media(max-width:480px){.shell{width:calc(100% - 20px)}.panel{padding:16px}.logo{width:185px}.back-label{display:none}.live,.fields{grid-template-columns:1fr}}
+  </style>
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <header class="topbar"><div class="shell topbar-inner"><a href="/"><img class="logo" src="/logo.png" alt="OpenFrisquetVisio"></a><a class="btn" href="/">← <span class="back-label">Tableau de bord</span></a></div></header>
+  <main class="shell">
+    <div class="row between"><h1>Satellite virtuel</h1><button class="btn" id="reload" type="button">↻ Actualiser</button></div>
+    <p class="intro">Réglez les consignes, le mode et la température ambiante des zones pilotées par un satellite virtuel. Les changements de consigne ou de mode sont envoyés aussitôt à la chaudière ; la température ambiante part au prochain créneau radio (cycle de 10 minutes). Le programme horaire se règle sur la page <a href="/programming"><u>Programmation</u></a>.</p>
+    <p class="status" id="clock"></p>
+    <div id="global" class="message" role="status">Chargement…</div>
+    <div id="zones"></div>
+    <section class="panel">
+      <h2>API</h2>
+      <p class="hint">Lecture : <code>GET /api/satellite</code>. Écriture : <code>POST /api/satellite</code> avec un corps JSON, par exemple <code>{"zone":1,"ambient":19.6}</code> ou <code>{"zone":1,"comfort":20.5,"reduced":17,"frostProtection":8,"boostOffset":2,"mode":"Auto"}</code>. Les champs absents restent inchangés. Hors navigateur, authentifiez-vous en HTTP Basic avec le mot de passe du portail (nom d’utilisateur libre).</p>
+    </section>
+  </main>
+  <footer>
+    <div>OpenFrisquetVisio · version {{OPENFRISQUETVISIO_VERSION}}</div>
+    <a href="https://www.buymeacoffee.com/freedomnx" target="_blank" rel="noopener noreferrer"><img src="https://img.buymeacoffee.com/button-api/?text=Soutenir%20le%20projet&amp;emoji=&amp;slug=freedomnx&amp;button_colour=FFDD00&amp;font_colour=000000&amp;font_family=Cookie&amp;outline_colour=000000&amp;coffee_colour=ffffff" alt="Soutenir le projet sur Buy Me a Coffee" height="50" /></a>
+  </footer>
+  <script>
+    const $=(selector,root=document)=>root.querySelector(selector);
+    const MODES=[['Auto',''],['Confort','comfort'],['Réduit','reduced'],['Hors Gel','reduced'],['Boost','comfort'],['Dérogation Confort','comfort'],['Dérogation Réduit','reduced']];
+    const TEMPS=[['comfort','Confort',5,30],['reduced','Réduit',5,30],['frostProtection','Hors Gel',5,30],['boostOffset','Supplément Boost',0.5,5]];
+    const deg=value=>value===null||value===undefined?'—':value.toLocaleString('fr-FR',{minimumFractionDigits:1,maximumFractionDigits:1})+' °C';
+    const ago=sec=>sec===null||sec===undefined?null:sec<90?'il y a '+sec+' s':sec<5400?'il y a '+Math.round(sec/60)+' min':'il y a '+Math.round(sec/3600)+' h';
+    const panels=new Map();let busy=false,loading=false;
+    function message(target,text,error=false){target.textContent=text;target.className='message'+(error?' error':'');}
+    function el(tag,props={},...children){const node=Object.assign(document.createElement(tag),props);node.append(...children);return node;}
+    function card(label){const value=el('strong',{textContent:'—'}),note=el('small');return {box:el('div',{},el('span',{textContent:label}),value,note),value,note};}
+    function build(zone){
+      const p={cards:{},inputs:{},modes:{},dirty:new Set()};
+      const title=el('h2',{textContent:'Zone '+zone.id}),badge=el('span',{className:'badge'});
+      p.reason=el('p',{className:'hint'});
+      const live=el('div',{className:'live'});
+      for(const [key,label] of [['setpoint','Consigne active'],['regime','Régime actif'],['mode','Mode actif'],['ambient','Température ambiante'],['derogation','Dérogation'],['sent','Dernier envoi radio']]) {p.cards[key]=card(label);live.append(p.cards[key].box);}
+      const modes=el('div',{className:'row'});
+      for(const [name,style] of MODES){const button=el('button',{type:'button',className:'btn '+style,textContent:name});button.addEventListener('click',()=>send(zone.id,{mode:name},p));p.modes[name]=button;modes.append(button);}
+      const fields=el('div',{className:'fields'});
+      for(const [key,label,min,max] of TEMPS){
+        const input=el('input',{type:'number',id:'z'+zone.id+key,min,max,step:'0.5',inputMode:'decimal'});
+        input.addEventListener('input',()=>p.dirty.add(key));
+        p.inputs[key]=input;fields.append(el('div',{className:'field'},el('label',{htmlFor:input.id,textContent:label+' (°C)'}),input));
+      }
+      const saveTemps=el('button',{type:'submit',className:'btn primary',textContent:'Enregistrer les températures'});
+      const discard=el('button',{type:'button',className:'btn',textContent:'Annuler'});
+      discard.addEventListener('click',()=>{p.dirty.clear();p.ambientDirty=false;update(p,p.last);message(p.msg,'');});
+      const tempForm=el('form',{},fields,el('p',{className:'hint',textContent:'Pas de 0,5 °C, entre 5 et 30 °C, avec Hors Gel ≤ Réduit ≤ Confort. En Boost, la consigne vaut Confort + supplément, plafonnée à 30 °C.'}),el('div',{className:'row',style:'margin-top:12px'},saveTemps,discard));
+      tempForm.addEventListener('submit',event=>{event.preventDefault();const body={};
+        for(const [key,label] of TEMPS){const value=parseFloat(p.inputs[key].value.replace(',','.'));if(!Number.isFinite(value)){message(p.msg,label+' : valeur manquante.',true);return;}body[key]=value;}
+        if(!(body.frostProtection<=body.reduced&&body.reduced<=body.comfort)){message(p.msg,'Respectez Hors Gel ≤ Réduit ≤ Confort.',true);return;}
+        send(zone.id,body,p,()=>p.dirty.clear());});
+      p.ambient=el('input',{type:'number',id:'z'+zone.id+'ambient',min:-20,max:50,step:'0.1',inputMode:'decimal'});
+      p.ambient.addEventListener('input',()=>p.ambientDirty=true);
+      const ambientForm=el('form',{},el('div',{className:'row'},el('label',{htmlFor:p.ambient.id,textContent:'Mesure (°C)'}),p.ambient,el('button',{type:'submit',className:'btn primary',textContent:'Enregistrer la mesure'})),el('p',{className:'hint',textContent:'Utilisée comme mesure du satellite virtuel. Un capteur peut la pousser via l’API ci-dessous ; sans nouvelle mesure, la dernière valeur reste envoyée.'}));
+      ambientForm.addEventListener('submit',event=>{event.preventDefault();const value=parseFloat(p.ambient.value.replace(',','.'));if(!Number.isFinite(value)){message(p.msg,'Température ambiante invalide.',true);return;}send(zone.id,{ambient:value},p,()=>p.ambientDirty=false);});
+      p.msg=el('div',{className:'message',role:'status'});
+      p.editor=el('fieldset',{},el('h3',{textContent:'Mode'}),modes,p.modeHint=el('p',{className:'hint'}),el('h3',{textContent:'Températures'}),tempForm,el('h3',{textContent:'Température ambiante'}),ambientForm);
+      p.root=el('section',{className:'panel'},el('div',{className:'row between'},title,badge),p.reason,live,p.editor,p.msg);
+      p.badge=badge;$('#zones').append(p.root);return p;
+    }
+    function update(p,zone){
+      p.last=zone;
+      p.badge.textContent=zone.source+(zone.editable?'':' · lecture seule');
+      p.reason.textContent=zone.reason||(!zone.associated?'⚠️ Satellite virtuel non associé : les réglages sont enregistrés mais ne seront envoyés qu’après association (page Paramètres).':'');
+      p.cards.setpoint.value.textContent=deg(zone.setpoint);p.cards.setpoint.note.textContent=zone.boost?'Boost +'+deg(zone.boostOffset):'';
+      p.cards.regime.value.textContent=zone.regime;
+      p.cards.mode.value.textContent=zone.mode;
+      p.cards.ambient.value.textContent=deg(zone.ambient);p.cards.ambient.note.textContent=ago(zone.ambientAgeSec)?'saisie '+ago(zone.ambientAgeSec):zone.ambient!==null&&zone.source==='Satellite virtuel'?'valeur restaurée au démarrage':'';
+      p.cards.derogation.value.textContent=zone.derogation?'En cours':'Aucune';p.cards.derogation.note.textContent=zone.derogation&&zone.derogationEnd?'jusqu’au '+zone.derogationEnd:'';
+      p.cards.sent.value.textContent=zone.sendPending?'En attente':ago(zone.lastSentSec)||'—';p.cards.sent.note.textContent=zone.sendPending?'envoi au prochain passage':'';
+      p.editor.disabled=busy||!zone.editable;
+      for(const [name] of MODES){const button=p.modes[name];const unavailable=(name==='Auto'&&!zone.autoAvailable)||(name.startsWith('Dérogation')&&!zone.derogationAvailable);button.disabled=unavailable;button.classList.toggle('selected',zone.mode===name);button.setAttribute('aria-pressed',String(zone.mode===name));}
+      p.modeHint.textContent=zone.editable&&(!zone.autoAvailable||!zone.derogationAvailable)?'Auto et les dérogations nécessitent un programme connu (page Programmation), l’heure chaudière et un prochain changement Confort/Réduit.':'';
+      for(const [key] of TEMPS) if(!p.dirty.has(key)&&document.activeElement!==p.inputs[key]) p.inputs[key].value=zone[key]===null?'':zone[key];
+      if(!p.ambientDirty&&document.activeElement!==p.ambient) p.ambient.value=zone.ambient===null?'':zone.ambient;
+    }
+    function render(data){
+      $('#clock').textContent=data.clock?'Heure chaudière : '+data.clock:'Heure chaudière inconnue.';
+      const zones=(data.zones||[]).filter(zone=>zone.enabled);
+      message($('#global'),zones.length?'':'Aucune zone de chauffage activée.');
+      for(const zone of zones){if(!panels.has(zone.id))panels.set(zone.id,build(zone));update(panels.get(zone.id),zone);}
+      for(const [id,p] of panels) if(!zones.some(zone=>zone.id===id)){p.root.remove();panels.delete(id);}
+    }
+    async function load(manual=false){
+      if(loading||busy||(!manual&&document.hidden)) return;
+      loading=true;const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),10000);
+      try{const response=await fetch('/api/satellite',{cache:'no-store',signal:controller.signal});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.err||'Chargement impossible.');if(!busy)render(data);}
+      catch(error){message($('#global'),error.name==='AbortError'?'Délai de chargement dépassé.':error.message||'Chargement impossible.',true);}
+      finally{clearTimeout(deadline);loading=false;}
+    }
+    async function send(id,body,p,done){
+      if(busy) return;busy=true;p.editor.disabled=true;message(p.msg,'Enregistrement…');
+      try{const response=await fetch('/api/satellite',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({zone:id,...body})});const data=await response.json();
+        if(!response.ok||!data.ok)throw new Error(data.err||'Enregistrement impossible.');
+        if(done)done();busy=false;update(p,data.zone);message(p.msg,'Enregistré.');}
+      catch(error){message(p.msg,error.message||'Enregistrement impossible.',true);}
+      finally{busy=false;if(p.last)p.editor.disabled=!p.last.editable;}
+    }
+    $('#reload').addEventListener('click',()=>load(true));
+    window.addEventListener('beforeunload',event=>{for(const p of panels.values()) if(p.dirty.size||p.ambientDirty){event.preventDefault();event.returnValue='';return;}});
+    load();setInterval(load,5000);
+  </script>
+</body>
+</html>

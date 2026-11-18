@@ -959,6 +959,7 @@ void Portal::handleDashboard() {
   json += "\"uptimeSec\":" + String(millis() / 1000) + ",";
   json += "\"connectivity\":{";
   json += "\"wifiConnected\":" + String(WiFi.isConnected() ? "true" : "false") + ",";
+  json += "\"mqttEnabled\":" + String(_frisquetManager.mqtt().enabled() ? "true" : "false") + ",";
   json += "\"mqttConnected\":" + String(_frisquetManager.mqtt().connected() ? "true" : "false") + ",";
   json += "\"ssid\":\"" + jsonEscape(WiFi.isConnected() ? WiFi.SSID() : String()) + "\",";
   json += "\"ip\":\"" + jsonEscape(WiFi.isConnected() ? WiFi.localIP().toString() : String()) + "\",";

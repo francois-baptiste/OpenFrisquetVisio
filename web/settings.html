@@ -41,7 +41,7 @@
         <div class="panel-actions"><button class="btn primary" type="submit">Enregistrer et redémarrer</button></div>
       </section>
 
-      <section class="panel" data-panel="mqtt"><h2>Connexion MQTT</h2><p class="intro">Connexion à Home Assistant ou à votre broker MQTT.</p>
+      <section class="panel" data-panel="mqtt"><h2>Connexion MQTT</h2><p class="intro">Connexion à Home Assistant ou à votre broker MQTT. Facultatif : laissez l’hôte vide pour désactiver MQTT, le portail et la radio fonctionnent sans.</p>
         <div class="grid-3"><div class="field"><label for="mqttHost">Hôte</label><input id="mqttHost" type="text" placeholder="192.168.1.10"></div><div class="field"><label for="mqttPort">Port</label><input id="mqttPort" type="number" min="1" max="65535" placeholder="1883"></div><div class="field"><label for="mqttClientId">Client ID</label><input id="mqttClientId" type="text" placeholder="OpenFrisquetVisio"></div></div>
         <div class="grid-3" style="margin-top:15px"><div class="field"><label for="mqttBaseTopic">Topic de base</label><input id="mqttBaseTopic" type="text" placeholder="frisquet"></div><div class="field"><label for="mqttUser">Utilisateur</label><input id="mqttUser" type="text"></div><div class="field"><label for="mqttPass">Mot de passe</label><div class="input-row"><input id="mqttPass" type="password" autocomplete="new-password"><button class="btn small" type="button" data-toggle="#mqttPass">Afficher</button></div><label class="check" id="mqttPassClearField" hidden><input id="mqttPassClear" type="checkbox">Effacer le mot de passe enregistré</label></div></div>
         <div class="panel-actions"><button class="btn primary" type="submit">Enregistrer et redémarrer</button></div>

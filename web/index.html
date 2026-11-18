@@ -241,7 +241,7 @@
       libellesMachine(pac);
       document.querySelectorAll("[data-machine]").forEach(element=>element.hidden=element.dataset.machine!==(pac?"pac":"chaudiere"));
       setStatus("#wifiStatus",network.wifiConnected?`Wi‑Fi · ${network.ssid||network.ip||"connecté"}`:"Wi‑Fi déconnecté",network.wifiConnected?"ok":"bad");
-      setStatus("#mqttStatus",network.mqttConnected?"MQTT connecté":"MQTT déconnecté",network.mqttConnected?"ok":"warn");setStatus("#uptimeStatus","Actif depuis "+formatUptime(data.uptimeSec),"ok");
+      setStatus("#mqttStatus",network.mqttEnabled===false?"MQTT désactivé":network.mqttConnected?"MQTT connecté":"MQTT déconnecté",network.mqttEnabled===false?"":network.mqttConnected?"ok":"warn");setStatus("#uptimeStatus","Actif depuis "+formatUptime(data.uptimeSec),"ok");
       setText("#boilerState",boiler.enabled?(boiler.state||"Inconnu"):"Non configurée");setStatus("#boilerAnomaly",boiler.anomaly==null?"Anomalie · en attente de données":boiler.anomaly?"Anomalie détectée":"Aucune anomalie",boiler.anomaly==null?"":boiler.anomaly?"bad":"ok");setStatus("#hotWaterMode","ECS · "+(boiler.hotWaterMode||"Inconnu"),boiler.hotWaterMode==="Stop"?"warn":"ok");
       if(pac)renderHeatPump(data.heatPumpValues||{},boiler,probe);
       else{

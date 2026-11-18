@@ -55,6 +55,8 @@ public:
   uint32_t connectionGeneration() const { return _connectionGeneration; }
 
   bool connected() { return _mqtt.connected(); }
+  // Hôte vide : MQTT désactivé, aucune tentative de connexion.
+  bool enabled() const { return !_opts.host.isEmpty(); }
 
   // --- Device & Entity registration ---
 

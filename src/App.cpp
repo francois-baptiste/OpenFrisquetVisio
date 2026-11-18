@@ -84,6 +84,7 @@ void App::initNetwork() {
 
 void App::initMqtt() {
   _mqtt.begin(_cfg.getMQTTOptions());
+  if (!_mqtt.enabled()) info("[MQTT] Désactivé : aucun hôte configuré.");
 }
 
 void App::initPortal() {

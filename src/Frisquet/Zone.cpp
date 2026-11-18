@@ -37,6 +37,13 @@ String nomRegime(Zone::MODE_ZONE mode, byte options) {
     if(mode == Zone::MODE_ZONE::REDUIT || mode == Zone::MODE_ZONE::AUTO) return "Réduit";
     return "None";
 }
+// Le bloc zone A154 code Confort/Réduit/Hors Gel par pas de 0,5 °C (temperature8).
+bool pasDemiDegre(float temperature) {
+    return fabsf(temperature * 2 - roundf(temperature * 2)) < 0.01f;
+}
+bool temperatureProfilValide(float temperature) {
+    return isfinite(temperature) && temperature >= 5 && temperature <= 30 && pasDemiDegre(temperature);
+}
 }
 
 void Zone::loadConfig() {
@@ -144,14 +151,8 @@ void Zone::begin() {
         _mqttEntities.temperatureAmbiante.set("step", "0.1");
         _mqttEntities.temperatureAmbiante.commandTopic = MqttTopic(MqttManager::compose({device->baseTopic, "z" + String(getNumeroZone()),"temperatureAmbiante", "set"}), 0, true);
         mqtt().onCommand(_mqttEntities.temperatureAmbiante, [&](const String& payload) {
-            float temperature;
-            // Mêmes bornes que l'entité découverte (0 à 50 °C) : pas de bornage plus loin.
-            if(NumberParsing::finiteDecimal(payload.c_str(), temperature) && temperature >= 0 && temperature <= 50) {
-                info("[ZONE Z%d] Modification de la température ambiante à %0.2f.", getNumeroZone(), temperature);
-                setTemperatureAmbiante(temperature);
-                mqtt().publishState(_mqttEntities.temperatureAmbiante, getTemperatureAmbiante());
-                saveConfig();
-            }
+        float temperature;
+        if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) appliquerTemperatureAmbiante(temperature);
         });
     }
     mqtt().removeEntityDiscovery(*device, _mqttEntities.temperatureAmbiante,
@@ -189,16 +190,8 @@ void Zone::begin() {
     _mqttEntities.temperatureConfort.set("step", "0.5");
     mqtt().registerEntity(*device, _mqttEntities.temperatureConfort, true);
     mqtt().onCommand(_mqttEntities.temperatureConfort, [&](const String& payload) {
-        if(!pilotageDisponible()) return;
         float temperature;
-        if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) {
-            info("[ZONE %d] Modification de la température confort à %0.2f.", getNumeroZone(), temperature);
-            modifier(Objet::Confort, [&]() {
-                setTemperatureConfort(temperature);
-                actualiserConsigne();
-                return true;
-            });
-        }
+        if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) appliquerTemperatures(temperature, NAN, NAN);
     });
 
     // SENSOR: Température réduite
@@ -216,16 +209,8 @@ void Zone::begin() {
     _mqttEntities.temperatureReduit.set("step", "0.5");
     mqtt().registerEntity(*device, _mqttEntities.temperatureReduit, true);
     mqtt().onCommand(_mqttEntities.temperatureReduit, [&](const String& payload) {
-        if(!pilotageDisponible()) return;
         float temperature;
-        if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) {
-            info("[ZONE %d] Modification de la température réduit à %0.2f.", getNumeroZone(), temperature);
-            modifier(Objet::Reduit, [&]() {
-                setTemperatureReduit(temperature);
-                actualiserConsigne();
-                return true;
-            });
-        }
+        if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) appliquerTemperatures(NAN, temperature, NAN);
     });
 
     // SENSOR: Température hors-gel
@@ -243,16 +228,8 @@ void Zone::begin() {
     _mqttEntities.temperatureHorsGel.set("step", "0.5");
     mqtt().registerEntity(*device, _mqttEntities.temperatureHorsGel, true);
     mqtt().onCommand(_mqttEntities.temperatureHorsGel, [&](const String& payload) {
-        if(!pilotageDisponible()) return;
         float temperature;
-        if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) {
-            info("[ZONE %d] Modification de la température hors-gel à %0.2f.", getNumeroZone(), temperature);
-            modifier(Objet::HorsGel, [&]() {
-                setTemperatureHorsGel(temperature);
-                actualiserConsigne();
-                return true;
-            });
-        }
+        if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) appliquerTemperatures(NAN, NAN, temperature);
     });
 
     // SENSOR: Température départ
@@ -290,22 +267,8 @@ void Zone::begin() {
     _mqttEntities.temperatureBoost.set("step", "0.5");
     mqtt().registerEntity(*device, _mqttEntities.temperatureBoost, true);
     mqtt().onCommand(_mqttEntities.temperatureBoost, [&](const String& payload) {
-        if(!pilotageDisponible()) return;
         float temperature;
-        if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) {
-            info("[ZONE %d] Modification de la température de boost à %0.2f.", getNumeroZone(), temperature);
-            if(boostActif() || (enAttente() && (demande().options & 0x40))) {
-                modifier(Objet::Boost, [&]() {
-                    setTemperatureBoost(temperature);
-                    actualiserConsigne();
-                    return true;
-                });
-            } else {
-                setTemperatureBoost(temperature);
-                saveConfig();
-                publishMqtt();
-            }
-        }
+        if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) appliquerTemperatureBoost(temperature);
     });
 
     // SWITCH: Activation Boost
@@ -541,6 +504,10 @@ String Zone::getNomMode() {
     return getMode() == MODE_ZONE::INCONNU ? "Inconnu" : nomPreset(_reglages.mode, _reglages.options);
 }
 
+String Zone::getNomRegime() {
+    return getMode() == MODE_ZONE::INCONNU ? "Inconnu" : nomRegime(_reglages.mode, _reglages.options);
+}
+
 byte Zone::getModeOptions() {
     return this->_reglages.options;
 }
@@ -683,6 +650,91 @@ bool Zone::definirConsigne(float temperature) {
     return true;
 }
 
+uint8_t Zone::capacitesPilotage() const {
+    bool confort;
+    uint32_t transition = 0;
+    const bool programme = regimeProgramme(confort, &transition);
+    return (pilotageDisponible() ? 1 : 0) | ((!programmeLocal() || programme) ? 2 : 0)
+        | ((!programmeLocal() || (programme && transition)) ? 4 : 0);
+}
+
+const char* Zone::verifierTemperatures(float confort, float reduit, float horsGel) {
+    if((!isnan(confort) && !temperatureProfilValide(confort)) || (!isnan(reduit) && !temperatureProfilValide(reduit))
+       || (!isnan(horsGel) && !temperatureProfilValide(horsGel))) {
+        return "Les températures doivent être comprises entre 5 et 30 °C, par pas de 0,5 °C.";
+    }
+    if(!isnan(horsGel) && !isnan(reduit) && horsGel > reduit) return "La température Hors Gel ne peut pas dépasser la température Réduit.";
+    if(!isnan(reduit) && !isnan(confort) && reduit > confort) return "La température Réduit ne peut pas dépasser la température Confort.";
+    if(!isnan(horsGel) && !isnan(confort) && horsGel > confort) return "La température Hors Gel ne peut pas dépasser la température Confort.";
+    return nullptr;
+}
+
+bool Zone::appliquerTemperatures(float confort, float reduit, float horsGel, const char** erreur) {
+    // Contrôler l'ordre sur le triplet obtenu, valeurs inchangées comprises
+    // (y compris une demande encore en cours de livraison vers la chaudière).
+    const Reglages courants = enAttente() ? demande() : _reglages;
+    const char* refus = !pilotageDisponible() ? "Pilotage inactif pour cette zone." : nullptr;
+    if(!refus) refus = verifierTemperatures(isnan(confort) ? courants.confort : confort,
+        isnan(reduit) ? courants.reduit : reduit, isnan(horsGel) ? courants.horsGel : horsGel);
+    if(!refus && isnan(confort) && isnan(reduit) && isnan(horsGel)) refus = "Aucune température fournie.";
+    if(refus) {
+        info("[ZONE Z%d] Températures refusées : %s", getNumeroZone(), refus);
+        if(erreur) *erreur = refus;
+        return false;
+    }
+    // Une modification par objet : une zone Connect regroupe les champs dans la même demande.
+    bool ok = true;
+    if(!isnan(confort)) ok &= modifier(Objet::Confort, [&]() { setTemperatureConfort(confort); actualiserConsigne(); return true; });
+    if(!isnan(reduit)) ok &= modifier(Objet::Reduit, [&]() { setTemperatureReduit(reduit); actualiserConsigne(); return true; });
+    if(!isnan(horsGel)) ok &= modifier(Objet::HorsGel, [&]() { setTemperatureHorsGel(horsGel); actualiserConsigne(); return true; });
+    info("[ZONE Z%d] Températures Confort %0.1f, Réduit %0.1f, Hors Gel %0.1f.", getNumeroZone(),
+         isnan(confort) ? courants.confort : confort, isnan(reduit) ? courants.reduit : reduit,
+         isnan(horsGel) ? courants.horsGel : horsGel);
+    return ok;
+}
+
+bool Zone::appliquerTemperatureBoost(float temperature, const char** erreur) {
+    const char* refus = !pilotageDisponible() ? "Pilotage inactif pour cette zone."
+        : (!isfinite(temperature) || temperature < 0.5f || temperature > 5 || !pasDemiDegre(temperature))
+            ? "Le supplément Boost doit être compris entre 0,5 et 5 °C, par pas de 0,5 °C." : nullptr;
+    if(refus) {
+        info("[ZONE Z%d] Supplément Boost refusé : %s", getNumeroZone(), refus);
+        if(erreur) *erreur = refus;
+        return false;
+    }
+    info("[ZONE Z%d] Supplément Boost %0.1f.", getNumeroZone(), temperature);
+    // La consigne Boost reste plafonnée à 30 °C par setTemperatureConsigne().
+    if(boostActif() || (enAttente() && (demande().options & 0x40))) {
+        return modifier(Objet::Boost, [&]() {
+            setTemperatureBoost(temperature);
+            actualiserConsigne();
+            return true;
+        });
+    }
+    setTemperatureBoost(temperature);
+    saveConfig();
+    publishMqtt();
+    return true;
+}
+
+bool Zone::appliquerTemperatureAmbiante(float temperature, const char** erreur) {
+    // Mêmes bornes que l'entité découverte (0 à 50 °C).
+    const char* refus = _source != SOURCE::SATELLITE_VIRTUEL ? "La température ambiante n'est saisissable que pour un satellite virtuel."
+        : (!isfinite(temperature) || temperature < 0 || temperature > 50)
+            ? "La température ambiante doit être comprise entre 0 et 50 °C." : nullptr;
+    if(refus) {
+        if(erreur) *erreur = refus;
+        return false;
+    }
+    debug("[ZONE Z%d] Température ambiante %0.2f.", getNumeroZone(), temperature);
+    setTemperatureAmbiante(round(temperature * 10) / 10.0f);
+    _derniereAmbiante = std::max<uint32_t>(1, millis());
+    // Envoyée au prochain créneau périodique : pas d'émission radio à chaque mesure.
+    saveConfig();
+    publishMqtt();
+    return true;
+}
+
 bool Zone::definirPreset(const String& preset) {
     if(!pilotageDisponible()) {
         info("[ZONE Z%d] Commande ignorée : pilotage inactif.", getNumeroZone());
@@ -779,11 +831,7 @@ void Zone::publierMode() {
 
 void Zone::actualiserDecouverte() {
     if(!_mqttPret) return;
-    bool confort;
-    uint32_t transition = 0;
-    const bool programme = regimeProgramme(confort, &transition);
-    const uint8_t capacites = (pilotageDisponible() ? 1 : 0) | ((!programmeLocal() || programme) ? 2 : 0)
-        | ((!programmeLocal() || (programme && transition)) ? 4 : 0);
+    const uint8_t capacites = capacitesPilotage();
     if(capacites == _capacitesPubliees) return;
     _capacitesPubliees = capacites;
     String presets = "[";

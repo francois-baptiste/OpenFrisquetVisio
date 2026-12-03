@@ -180,6 +180,22 @@ tentative de connexion, le tableau de bord indique « MQTT désactivé ». Avec 
 hôte renseigné mais injoignable, une tentative a lieu toutes les 15 s et peut
 bloquer jusqu'à ~3 s.
 
+### 📡 Sonde d'ambiance Zigbee autonome (ESP32-H2 en UART1)
+
+Sur Heltec WiFi LoRa 32 V3/V4, un **ESP32-H2 SuperMini** configuré en coordinateur
+Zigbee autonome peut être relié directement sur `Serial1` (`115200` bauds, `8N1`) :
+
+- `GPIO19` = RX Heltec (relié au TX / `GPIO24` de l'ESP32-H2)
+- `GPIO20` = TX Heltec (relié au RX / `GPIO23` de l'ESP32-H2)
+
+Trames JSON ligne par ligne (`\n`) échangées :
+- Reçues depuis l'ESP32-H2 : `{"temp":20.5,"unit":"C"}\n` (plage acceptée `-30` à `+60 °C`, expiration automatique par défaut après 15 minutes sans mesure — le H2 émet au moins une mesure toutes les 300 s ; les logs de démarrage non-JSON sont ignorés sans bloquer).
+- Envoyées vers l'ESP32-H2 : `{"cmd":"status"}\n`, `{"cmd":"permit_join"}\n`, `{"cmd":"factory_reset"}\n`.
+
+L'affectation comme sonde ambiante d'une zone (`Zone 1`, `Zone 2`, `Zone 3`) ainsi que
+le choix ou l'inversion des broches RX/TX se configurent dans **Paramètres → Chaudière**,
+sur la page **Satellite virtuel** (`/satellite`) ou via l'API `GET` / `POST /api/zigbee`.
+
 ### 🔁 Mise à jour OTA
 - Portail : **Paramètres → Système → Mise à jour du firmware**.
 - ArduinoOTA (port 3232) utilise le mot de passe du portail. Changez `admin`

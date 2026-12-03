@@ -73,7 +73,11 @@
         send(zone.id,body,p,()=>p.dirty.clear());});
       p.ambient=el('input',{type:'number',id:'z'+zone.id+'ambient',min:-20,max:50,step:'0.1',inputMode:'decimal'});
       p.ambient.addEventListener('input',()=>p.ambientDirty=true);
-      const ambientForm=el('form',{},el('div',{className:'row'},el('label',{htmlFor:p.ambient.id,textContent:'Mesure (°C)'}),p.ambient,el('button',{type:'submit',className:'btn primary',textContent:'Enregistrer la mesure'})),el('p',{className:'hint',textContent:'Utilisée comme mesure du satellite virtuel. Un capteur peut la pousser via l’API ci-dessous ; sans nouvelle mesure, la dernière valeur reste envoyée.'}));
+      p.ambientBtn=el('button',{type:'submit',className:'btn primary',textContent:'Enregistrer la mesure'});
+      p.zigbeeToggle=el('button',{type:'button',className:'btn',textContent:'Utiliser sonde Zigbee'});
+      p.zigbeeToggle.addEventListener('click',()=>toggleZigbee(zone.id,p));
+      p.ambientHint=el('p',{className:'hint',textContent:'Utilisée comme mesure du satellite virtuel. Un capteur peut la pousser via l’API ci-dessous ; sans nouvelle mesure, la dernière valeur reste envoyée.'});
+      const ambientForm=el('form',{},el('div',{className:'row'},el('label',{htmlFor:p.ambient.id,textContent:'Mesure (°C)'}),p.ambient,p.ambientBtn,p.zigbeeToggle),p.ambientHint);
       ambientForm.addEventListener('submit',event=>{event.preventDefault();const value=parseFloat(p.ambient.value.replace(',','.'));if(!Number.isFinite(value)){message(p.msg,'Température ambiante invalide.',true);return;}send(zone.id,{ambient:value},p,()=>p.ambientDirty=false);});
       p.msg=el('div',{className:'message',role:'status'});
       p.editor=el('fieldset',{},el('h3',{textContent:'Mode'}),modes,p.modeHint=el('p',{className:'hint'}),el('h3',{textContent:'Températures'}),tempForm,el('h3',{textContent:'Température ambiante'}),ambientForm);
@@ -82,21 +86,27 @@
     }
     function update(p,zone){
       p.last=zone;
-      p.badge.textContent=zone.source+(zone.editable?'':' · lecture seule');
+      p.badge.textContent=zone.source+(zone.zigbee?' · Sonde Zigbee':'')+(zone.editable?'':' · lecture seule');
       p.reason.textContent=zone.reason||(!zone.associated?'⚠️ Satellite virtuel non associé : les réglages sont enregistrés mais ne seront envoyés qu’après association (page Paramètres).':'');
       p.cards.setpoint.value.textContent=deg(zone.setpoint);p.cards.setpoint.note.textContent=zone.boost?'Boost +'+deg(zone.boostOffset):'';
       p.cards.regime.value.textContent=zone.regime;
       p.cards.mode.value.textContent=zone.mode;
-      p.cards.ambient.value.textContent=deg(zone.ambient);p.cards.ambient.note.textContent=ago(zone.ambientAgeSec)?'saisie '+ago(zone.ambientAgeSec):zone.ambient!==null&&zone.source==='Satellite virtuel'?'valeur restaurée au démarrage':'';
+      p.cards.ambient.value.textContent=deg(zone.ambient);p.cards.ambient.note.textContent=zone.zigbee?(ago(zone.ambientAgeSec)?'Zigbee '+ago(zone.ambientAgeSec):'en attente sonde Zigbee'):(ago(zone.ambientAgeSec)?'saisie '+ago(zone.ambientAgeSec):zone.ambient!==null&&zone.source==='Satellite virtuel'?'valeur restaurée au démarrage':'');
       p.cards.derogation.value.textContent=zone.derogation?'En cours':'Aucune';p.cards.derogation.note.textContent=zone.derogation&&zone.derogationEnd?'jusqu’au '+zone.derogationEnd:'';
       p.cards.sent.value.textContent=zone.sendPending?'En attente':ago(zone.lastSentSec)||'—';p.cards.sent.note.textContent=zone.sendPending?'envoi au prochain passage':'';
       p.editor.disabled=busy||!zone.editable;
+      p.ambient.disabled=!!zone.zigbee;p.ambientBtn.disabled=!!zone.zigbee;
+      p.zigbeeToggle.hidden=!zigbeeAvailable||zone.source!=='Satellite virtuel';
+      p.zigbeeToggle.textContent=zone.zigbee?'Désactiver sonde Zigbee':'Utiliser sonde Zigbee';
+      p.ambientHint.textContent=zone.zigbee?'Alimentée automatiquement par le coordinateur Zigbee ESP32‑H2 sur UART1 (expiration gérée en cas de perte du capteur).':'Utilisée comme mesure du satellite virtuel. Un capteur peut la pousser via l’API ci-dessous ; sans nouvelle mesure, la dernière valeur reste envoyée.';
       for(const [name] of MODES){const button=p.modes[name];const unavailable=(name==='Auto'&&!zone.autoAvailable)||(name.startsWith('Dérogation')&&!zone.derogationAvailable);button.disabled=unavailable;button.classList.toggle('selected',zone.mode===name);button.setAttribute('aria-pressed',String(zone.mode===name));}
       p.modeHint.textContent=zone.editable&&(!zone.autoAvailable||!zone.derogationAvailable)?'Auto et les dérogations nécessitent un programme connu (page Programmation), l’heure chaudière et un prochain changement Confort/Réduit.':'';
       for(const [key] of TEMPS) if(!p.dirty.has(key)&&document.activeElement!==p.inputs[key]) p.inputs[key].value=zone[key]===null?'':zone[key];
       if(!p.ambientDirty&&document.activeElement!==p.ambient) p.ambient.value=zone.ambient===null?'':zone.ambient;
     }
+    let zigbeeAvailable=false;
     function render(data){
+      zigbeeAvailable=!!(data.zigbee&&data.zigbee.enabled);
       $('#clock').textContent=data.clock?'Heure chaudière : '+data.clock:'Heure chaudière inconnue.';
       const zones=(data.zones||[]).filter(zone=>zone.enabled);
       message($('#global'),zones.length?'':'Aucune zone de chauffage activée.');
@@ -116,6 +126,14 @@
         if(!response.ok||!data.ok)throw new Error(data.err||'Enregistrement impossible.');
         if(done)done();busy=false;update(p,data.zone);message(p.msg,'Enregistré.');}
       catch(error){message(p.msg,error.message||'Enregistrement impossible.',true);}
+      finally{busy=false;if(p.last)p.editor.disabled=!p.last.editable;}
+    }
+    async function toggleZigbee(id,p){
+      if(busy||!p.last) return;busy=true;p.editor.disabled=true;message(p.msg,'Mise à jour de la source ambiante…');
+      try{const response=await fetch('/api/zigbee',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({['zone'+id]:!p.last.zigbee})});const data=await response.json();
+        if(!response.ok||!data.ok)throw new Error(data.err||'Modification refusée.');
+        busy=false;await load(true);message(p.msg,data.msg||'Source ambiante mise à jour.');}
+      catch(error){message(p.msg,error.message||'Modification impossible.',true);}
       finally{busy=false;if(p.last)p.editor.disabled=!p.last.editable;}
     }
     $('#reload').addEventListener('click',()=>load(true));

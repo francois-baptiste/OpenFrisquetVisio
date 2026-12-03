@@ -81,6 +81,11 @@ void Zone::saveConfig() {
 void Zone::begin() {
     
     loadConfig();
+    if(_sondeZigbee) {
+        // Attendre une mesure fraîche du coordinateur Zigbee plutôt qu'une ancienne valeur NVS.
+        _temperatureAmbiante = NAN;
+        _derniereAmbiante = 0;
+    }
 
     // Device commun
     MqttDevice* device = mqtt().getDevice("openFrisquetVisio");
@@ -107,7 +112,7 @@ void Zone::begin() {
     _mqttEntities.temperatureAmbiante.set("device_class", "temperature");
     _mqttEntities.temperatureAmbiante.set("state_class", "measurement");
     _mqttEntities.temperatureAmbiante.set("unit_of_measurement", "°C");
-    if(getSource() == SOURCE::SATELLITE_VIRTUEL) {
+    if(getSource() == SOURCE::SATELLITE_VIRTUEL && !_sondeZigbee) {
         _mqttEntities.temperatureAmbiante.component = "number";
         _mqttEntities.temperatureAmbiante.set("min", "0");
         _mqttEntities.temperatureAmbiante.set("max", "50");
@@ -635,6 +640,7 @@ bool Zone::appliquerTemperatureBoost(float temperature, const char** erreur) {
 
 bool Zone::appliquerTemperatureAmbiante(float temperature, const char** erreur) {
     const char* refus = _source != SOURCE::SATELLITE_VIRTUEL ? "La température ambiante n'est saisissable que pour un satellite virtuel."
+        : _sondeZigbee ? "Cette zone utilise la sonde Zigbee UART comme température ambiante."
         : (!isfinite(temperature) || temperature < -20 || temperature > 50)
             ? "La température ambiante doit être comprise entre -20 et 50 °C." : nullptr;
     if(refus) {
@@ -648,6 +654,64 @@ bool Zone::appliquerTemperatureAmbiante(float temperature, const char** erreur) 
     saveConfig();
     publishMqtt();
     return true;
+}
+
+void Zone::setSondeZigbee(bool actif) {
+    const bool change = _sondeZigbee != actif;
+    _sondeZigbee = actif;
+    if(actif && _derniereAmbiante == 0) {
+        _temperatureAmbiante = NAN;
+    }
+    if(change && _mqttPret) {
+        MqttDevice* device = mqtt().getDevice("openFrisquetVisio");
+        const bool editable = getSource() == SOURCE::SATELLITE_VIRTUEL && !_sondeZigbee;
+        _mqttEntities.temperatureAmbiante.component = editable ? "number" : "sensor";
+        if(editable) {
+            _mqttEntities.temperatureAmbiante.set("min", "0");
+            _mqttEntities.temperatureAmbiante.set("max", "50");
+            _mqttEntities.temperatureAmbiante.set("mode", "box");
+            _mqttEntities.temperatureAmbiante.set("step", "0.1");
+            _mqttEntities.temperatureAmbiante.commandTopic = MqttTopic(
+                MqttManager::compose({device->baseTopic, "z" + String(getNumeroZone()), "temperatureAmbiante", "set"}), 0, true);
+            mqtt().onCommand(_mqttEntities.temperatureAmbiante, [this](const String& payload) {
+                float temperature = payload.toFloat();
+                if(!isnan(temperature)) appliquerTemperatureAmbiante(temperature);
+            });
+        } else {
+            _mqttEntities.temperatureAmbiante.commandTopic = MqttTopic();
+            _mqttEntities.temperatureAmbiante.extraFields.erase("min");
+            _mqttEntities.temperatureAmbiante.extraFields.erase("max");
+            _mqttEntities.temperatureAmbiante.extraFields.erase("mode");
+            _mqttEntities.temperatureAmbiante.extraFields.erase("step");
+        }
+        mqtt().removeEntityDiscovery(*device, _mqttEntities.temperatureAmbiante,
+            _mqttEntities.temperatureAmbiante.component == "number" ? "sensor" : "number");
+        mqtt().registerEntity(*device, _mqttEntities.temperatureAmbiante, true);
+        publishMqtt();
+    }
+}
+
+bool Zone::actualiserAmbianteZigbee(float temperature) {
+    if(!_sondeZigbee || !isfinite(temperature) || temperature < -30 || temperature > 60) {
+        return false;
+    }
+    const float arrondie = round(temperature * 10) / 10.0f;
+    const bool modifiee = isnan(_temperatureAmbiante) || fabsf(_temperatureAmbiante - arrondie) >= 0.05f;
+    setTemperatureAmbiante(arrondie);
+    _derniereAmbiante = std::max<uint32_t>(1, millis());
+    // Pas d'écriture NVS sur les trames UART périodiques pour préserver la flash.
+    if(modifiee && _mqttPret) {
+        publishMqtt();
+    }
+    return true;
+}
+
+void Zone::expirerAmbianteZigbee() {
+    if(!_sondeZigbee) return;
+    if(!isnan(_temperatureAmbiante) || _derniereAmbiante != 0) {
+        _temperatureAmbiante = NAN;
+        _derniereAmbiante = 0;
+    }
 }
 
 bool Zone::appliquerPreset(const String& preset) {

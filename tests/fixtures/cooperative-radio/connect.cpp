@@ -36,7 +36,7 @@ struct FrisquetManager {
     Chaudiere boiler;
     Zone _zone1, _zone2, _zone3;
     Connect _connect{_radio, _cfg, mqtt, _zone1, _zone2, _zone3, boiler};
-    Service _sondeExterieure, _satelliteZ1, _satelliteZ2, _satelliteZ3;
+    Service _sondeExterieure, _satelliteZ1, _satelliteZ2, _satelliteZ3, _zigbee;
     unsigned dispatches = 0;
     void onRadioReceive() {
         ++dispatches;

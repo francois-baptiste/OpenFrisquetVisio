@@ -15,6 +15,10 @@
 #define DS18B20_PIN GPIO_NUM_13
 // Garder une marge de DRAM sur ESP32 classique, y compris avec GCC 14.
 #define LOGS_MAX_LINES 80
+// GPIO19 est utilisé par RADIO_MISO sur LilyGo : désactiver l'UART Zigbee par défaut.
+#define ZIGBEE_UART_DEFAULT_ENABLED false
+#define ZIGBEE_UART_DEFAULT_RX 34
+#define ZIGBEE_UART_DEFAULT_TX 4
 #else
 #include <heltec.h>
 #define BOARD_HELTEC
@@ -24,4 +28,8 @@
 #define RADIO_GPIO GPIO_NUM_13
 #define DS18B20_PIN GPIO_NUM_33
 #define LOGS_MAX_LINES 300
+// Liaison série UART1 vers le coordinateur Zigbee ESP32-H2 (RX=19 <- TX H2, TX=20 -> RX H2).
+#define ZIGBEE_UART_DEFAULT_ENABLED true
+#define ZIGBEE_UART_DEFAULT_RX 19
+#define ZIGBEE_UART_DEFAULT_TX 20
 #endif

@@ -7,6 +7,16 @@
 #include "RadioSettings.h"
 #include "Frisquet/BoilerIdentity.h"
 
+#ifndef ZIGBEE_UART_DEFAULT_ENABLED
+#define ZIGBEE_UART_DEFAULT_ENABLED true
+#endif
+#ifndef ZIGBEE_UART_DEFAULT_RX
+#define ZIGBEE_UART_DEFAULT_RX 19
+#endif
+#ifndef ZIGBEE_UART_DEFAULT_TX
+#define ZIGBEE_UART_DEFAULT_TX 20
+#endif
+
 class Config {
     private:
         OFVNetworkManager::Options _wifiOpts;
@@ -34,6 +44,12 @@ class Config {
         bool _useZone1 = true;
         bool _useZone2 = false;
         bool _useZone3 = false;
+        bool _useZigbee = ZIGBEE_UART_DEFAULT_ENABLED;
+        uint8_t _zigbeeRxPin = ZIGBEE_UART_DEFAULT_RX;
+        uint8_t _zigbeeTxPin = ZIGBEE_UART_DEFAULT_TX;
+        bool _zigbeeSwapPins = false;
+        uint16_t _zigbeeTimeoutSec = 900;
+        uint8_t _zigbeeZoneMask = 0;
     public:
         Config();
         void load();
@@ -90,4 +106,30 @@ class Config {
         bool useZone2(bool useZone2) { _useZone2 = useZone2; return _useZone2; }
         bool useZone3() { return _useZone3; }
         bool useZone3(bool useZone3) { _useZone3 = useZone3; return _useZone3; }
+
+        bool useZigbee() const { return _useZigbee; }
+        void useZigbee(bool enabled) { _useZigbee = enabled; }
+        uint8_t zigbeeRxPin() const { return _zigbeeRxPin; }
+        void zigbeeRxPin(uint8_t pin) { _zigbeeRxPin = pin; }
+        uint8_t zigbeeTxPin() const { return _zigbeeTxPin; }
+        void zigbeeTxPin(uint8_t pin) { _zigbeeTxPin = pin; }
+        bool zigbeeSwapPins() const { return _zigbeeSwapPins; }
+        void zigbeeSwapPins(bool swap) { _zigbeeSwapPins = swap; }
+        uint8_t zigbeeActualRxPin() const { return _zigbeeSwapPins ? _zigbeeTxPin : _zigbeeRxPin; }
+        uint8_t zigbeeActualTxPin() const { return _zigbeeSwapPins ? _zigbeeRxPin : _zigbeeTxPin; }
+        uint16_t zigbeeTimeoutSec() const { return _zigbeeTimeoutSec; }
+        void zigbeeTimeoutSec(uint16_t sec) {
+            _zigbeeTimeoutSec = sec < 60 ? 60 : (sec > 7200 ? 7200 : sec);
+        }
+        uint8_t zigbeeZoneMask() const { return _zigbeeZoneMask & 0x07; }
+        void zigbeeZoneMask(uint8_t mask) { _zigbeeZoneMask = mask & 0x07; }
+        bool useZigbeeZone(uint8_t zoneNumber) const {
+            return zoneNumber >= 1 && zoneNumber <= 3 && ((_zigbeeZoneMask & (1U << (zoneNumber - 1))) != 0);
+        }
+        void useZigbeeZone(uint8_t zoneNumber, bool enabled) {
+            if (zoneNumber < 1 || zoneNumber > 3) return;
+            const uint8_t bit = static_cast<uint8_t>(1U << (zoneNumber - 1));
+            if (enabled) _zigbeeZoneMask |= bit;
+            else _zigbeeZoneMask &= static_cast<uint8_t>(~bit);
+        }
 };

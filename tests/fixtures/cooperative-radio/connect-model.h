@@ -56,6 +56,7 @@ struct Zone {
     uint32_t getLastChange() { return changed; }
     uint32_t getLastEnvoi() { return sent; }
     SOURCE getSource() { return source; }
+    bool sondeZigbee() const { return false; }
     void setTemperatureAmbiante(float v) { ambient = v; }
     void setTemperatureConsigne(float v) { setpoint = v; }
     void setTemperatureDepart(float v) { departure = v; }

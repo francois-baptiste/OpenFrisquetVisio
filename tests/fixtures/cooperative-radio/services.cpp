@@ -38,7 +38,7 @@ struct FrisquetManager {
     FrisquetRadio _radio;
     Config _cfg;
     Service _zone1, _zone2, _zone3, _connect, _sondeExterieure, _satelliteZ1, _satelliteZ2,
-        _satelliteZ3;
+        _satelliteZ3, _zigbee;
     unsigned dispatches = 0;
     void onRadioReceive() {
         ++dispatches;
@@ -62,7 +62,7 @@ int main() {
     for (unsigned n = 0; n < 50; ++n)
         app.loop();
     assert(clockMs == 500 && app._ota.calls == 50 && app.portal.calls == 50 &&
-           app._mqtt.calls == 50);
+           app._mqtt.calls == 50 && m._zigbee.calls == 50);
     assert(m._radio.polls == 50 && m.dispatches == 1 && !m._connect.calls && !m._zone1.calls);
     assert(m._satelliteZ1.polls == 50 && m._satelliteZ2.polls == 50 && m._satelliteZ3.polls == 50);
     // Un paquet arrivé pendant l'observation appartient encore à son propriétaire.

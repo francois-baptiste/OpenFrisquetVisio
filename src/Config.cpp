@@ -78,6 +78,12 @@ void Config::load() {
   _useZone1 = _preferences.getBool("useZone1", true);
   _useZone2 = _preferences.getBool("useZone2", false);
   _useZone3 = _preferences.getBool("useZone3", false);
+  _useZigbee = _preferences.getBool("useZigbee", ZIGBEE_UART_DEFAULT_ENABLED);
+  _zigbeeRxPin = _preferences.getUChar("zbRxPin", ZIGBEE_UART_DEFAULT_RX);
+  _zigbeeTxPin = _preferences.getUChar("zbTxPin", ZIGBEE_UART_DEFAULT_TX);
+  _zigbeeSwapPins = _preferences.getBool("zbSwapPins", false);
+  zigbeeTimeoutSec(_preferences.getUShort("zbTimeout", 900));
+  _zigbeeZoneMask = _preferences.getUChar("zbZones", 0) & 0x07;
 
   _preferences.end();
   delay(100);
@@ -144,6 +150,12 @@ void Config::save() {
   _preferences.putBool("useZone1", _useZone1);
   _preferences.putBool("useZone2", _useZone2);
   _preferences.putBool("useZone3", _useZone3);
+  _preferences.putBool("useZigbee", _useZigbee);
+  _preferences.putUChar("zbRxPin", _zigbeeRxPin);
+  _preferences.putUChar("zbTxPin", _zigbeeTxPin);
+  _preferences.putBool("zbSwapPins", _zigbeeSwapPins);
+  _preferences.putUShort("zbTimeout", _zigbeeTimeoutSec);
+  _preferences.putUChar("zbZones", _zigbeeZoneMask & 0x07);
 
   _preferences.end();
 }

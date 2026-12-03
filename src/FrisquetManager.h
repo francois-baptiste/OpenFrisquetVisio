@@ -10,6 +10,7 @@
 #include "Frisquet/Satellite.h"
 #include "Frisquet/Zone.h"
 #include "Frisquet/Chaudiere.h"
+#include "ZigbeeUart.h"
 
 class FrisquetManager {
 public:
@@ -30,6 +31,7 @@ public:
   Satellite& satelliteZ1() { return _satelliteZ1; }
   Satellite& satelliteZ2() { return _satelliteZ2; }
   Satellite& satelliteZ3() { return _satelliteZ3; }
+  ZigbeeUart& zigbee() { return _zigbee; }
 
   bool recupererNetworkID();
 
@@ -49,6 +51,7 @@ private:
   Satellite _satelliteZ1;
   Satellite _satelliteZ2;
   Satellite _satelliteZ3;
+  ZigbeeUart _zigbee;
 
   DS18B20* _ds18b20;
 

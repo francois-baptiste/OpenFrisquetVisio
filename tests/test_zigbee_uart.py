@@ -237,6 +237,15 @@ int main() {
     assert(std::strstr(zb.lastStatus(), "\"devices\":2") != nullptr);
     assert(std::fabs(zb.currentTemperature(7000) - 60.0f) < 0.001f);
 
+    // 5b. Trame multi-sondes (CONFIG_APP_JSON_INCLUDE_SOURCE) : "src"/"ep" ne sont pas un status
+    {
+        const unsigned statusBefore = zb.rxStatusCount();
+        Serial1.inject("{\"temp\":22.8,\"unit\":\"C\",\"src\":\"0xF5CE\",\"ep\":1}\n");
+        zb.loop();
+        assert(zb.rxStatusCount() == statusBefore);
+        assert(std::fabs(zb.currentTemperature(g_nowMs) - 22.8f) < 0.001f);
+    }
+
     // 6. Expiration après timeout (y compris franchissement rollover millis() 32 bits)
     g_nowMs = 0xFFFFFF00U;
     Serial1.inject("{\"temp\":19.8,\"unit\":\"C\"}\n");

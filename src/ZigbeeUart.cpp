@@ -286,7 +286,8 @@ void ZigbeeUart::processLine(const char* rawLine, size_t len, uint32_t nowMs) {
         const char* key = kv.key().c_str();
         if (strcmp(key, "temp") == 0) {
             sawTempKey = true;
-        } else if (strcmp(key, "unit") != 0) {
+        } else if (strcmp(key, "unit") != 0 && strcmp(key, "src") != 0 && strcmp(key, "ep") != 0) {
+            // "src"/"ep" accompagnent "temp" quand CONFIG_APP_JSON_INCLUDE_SOURCE=y côté H2.
             hasOtherKeys = true;
         }
     }

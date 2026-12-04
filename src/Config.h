@@ -50,6 +50,11 @@ class Config {
         bool _zigbeeSwapPins = false;
         uint16_t _zigbeeTimeoutSec = 900;
         uint8_t _zigbeeZoneMask = 0;
+        // Sonde Zigbee affectée à chaque zone : "auto" (dernière mesure reçue, mono-sonde),
+        // IEEE 16 hex, adresse courte "0xNNNN" ou "default" (trames sans identité).
+        String _zigbeeZoneSensor[3] = {"auto", "auto", "auto"};
+        // Noms personnalisés des sondes : objet JSON {"<clé sonde>":"<alias>"}.
+        String _zigbeeAliases = "{}";
     public:
         Config();
         void load();
@@ -132,4 +137,14 @@ class Config {
             if (enabled) _zigbeeZoneMask |= bit;
             else _zigbeeZoneMask &= static_cast<uint8_t>(~bit);
         }
+        const String& zigbeeZoneSensor(uint8_t zoneNumber) const {
+            static const String autoSensor("auto");
+            return zoneNumber >= 1 && zoneNumber <= 3 ? _zigbeeZoneSensor[zoneNumber - 1] : autoSensor;
+        }
+        void zigbeeZoneSensor(uint8_t zoneNumber, const String& key) {
+            if (zoneNumber < 1 || zoneNumber > 3) return;
+            _zigbeeZoneSensor[zoneNumber - 1] = key.length() ? key : String("auto");
+        }
+        const String& zigbeeAliases() const { return _zigbeeAliases; }
+        void zigbeeAliases(const String& json) { _zigbeeAliases = json.length() ? json : String("{}"); }
 };

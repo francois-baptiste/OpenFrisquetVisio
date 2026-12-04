@@ -84,6 +84,10 @@ void Config::load() {
   _zigbeeSwapPins = _preferences.getBool("zbSwapPins", false);
   zigbeeTimeoutSec(_preferences.getUShort("zbTimeout", 900));
   _zigbeeZoneMask = _preferences.getUChar("zbZones", 0) & 0x07;
+  zigbeeZoneSensor(1, _preferences.getString("zbZ1Dev", "auto"));
+  zigbeeZoneSensor(2, _preferences.getString("zbZ2Dev", "auto"));
+  zigbeeZoneSensor(3, _preferences.getString("zbZ3Dev", "auto"));
+  zigbeeAliases(_preferences.getString("zbAliases", "{}"));
 
   _preferences.end();
   delay(100);
@@ -156,6 +160,10 @@ void Config::save() {
   _preferences.putBool("zbSwapPins", _zigbeeSwapPins);
   _preferences.putUShort("zbTimeout", _zigbeeTimeoutSec);
   _preferences.putUChar("zbZones", _zigbeeZoneMask & 0x07);
+  _preferences.putString("zbZ1Dev", _zigbeeZoneSensor[0]);
+  _preferences.putString("zbZ2Dev", _zigbeeZoneSensor[1]);
+  _preferences.putString("zbZ3Dev", _zigbeeZoneSensor[2]);
+  _preferences.putString("zbAliases", _zigbeeAliases);
 
   _preferences.end();
 }

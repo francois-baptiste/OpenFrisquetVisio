@@ -178,14 +178,16 @@
       setText("#zigbeeStatusNote",(statusAge?"Reçu "+statusAge+" · ":"")+(zb.rxTempCount||0)+" mesure(s), "+(zb.ignoredLines||0)+" log(s) ignoré(s)");
       const activeZones=(zb.zones||[]).map((on,idx)=>on?"Zone "+(idx+1):null).filter(Boolean);
       renderZigbeeDevices(zb);
-      setText("#zigbeeZonesText",activeZones.length?activeZones.map(label=>{const sensor=(zb.zoneSensors||[])[Number(label.slice(5))-1];const key=sensor&&sensor.key||"auto";const dev=(zb.devices||[]).find(d=>d.key===key);return label+" ← "+(key==="auto"?"auto":dev?dev.name:key)}).join(", "):"Écoute seule");
+      setText("#zigbeeZonesText",activeZones.length?activeZones.map(label=>{const sensor=(zb.zoneSensors||[])[Number(label.slice(5))-1]||{};const t=sensor.temperature==null?"":" = "+Number(sensor.temperature).toFixed(1).replace(".",",")+" °C";return label+" ← "+zbSourceLabel(zb,sensor.key||"auto")+t}).join(", "):"Écoute seule");
       setText("#zigbeeZonesNote",activeZones.length?"Température ambiante injectée automatiquement":"Sélectionnable dans Paramètres ou Satellite virtuel");
     }
+    function zbSourceKeys(key){const m=/^(min|max|avg):(.+)$/.exec(key||"");return m?m[2].split(","):[key]}
+    function zbSourceLabel(zb,key){if(!key||key==="auto")return"auto";const name=k=>{const d=(zb.devices||[]).find(x=>x.key===k);return d?d.name:k};const m=/^(min|max|avg):(.+)$/.exec(key);if(!m)return name(key);return({min:"min",max:"max",avg:"moyenne"})[m[1]]+"("+m[2].split(",").map(name).join(", ")+")"}
     function renderZigbeeDevices(zb){
       const rows=$("#zigbeeDeviceRows"),table=$("#zigbeeDevicesTable"),note=$("#zigbeeDevicesNote");if(!rows||!table)return;
       const devices=zb.devices||[];table.hidden=!devices.length;
       if(note)note.textContent=devices.length?devices.length+" sonde(s) sur "+(zb.maxDevices||12)+" · MQTT : "+(zb.mqttTopic||"")+"/<ieee>/state":"Aucune sonde détectée. Appuie sur « Rafraîchir les sondes » ou ouvre l’appairage.";
-      const zonesFor=key=>(zb.zoneSensors||[]).map((sensor,idx)=>(zb.zones||[])[idx]&&sensor&&sensor.key===key?"Z"+(idx+1):null).filter(Boolean).join(" ");
+      const zonesFor=key=>(zb.zoneSensors||[]).map((sensor,idx)=>(zb.zones||[])[idx]&&sensor&&zbSourceKeys(sensor.key).includes(key)?"Z"+(idx+1):null).filter(Boolean).join(" ");
       rows.replaceChildren(...devices.map(d=>{
         const tr=document.createElement("tr");if(!d.online)tr.className="offline";
         const cell=text=>{const td=document.createElement("td");td.textContent=text;tr.appendChild(td);return td};

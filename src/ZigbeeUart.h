@@ -56,6 +56,7 @@ public:
     static constexpr size_t kRxBufferSize = 4096;   // rafale "devices" : 12 lignes x 255 octets
     static constexpr size_t kMaxDevices = 12;
     static constexpr size_t kMaxAliasLen = 32;
+    static constexpr uint8_t kMaxFusionSensors = 6;
     static constexpr uint8_t kMaxMqttPublishPerLoop = 2;
 
     ZigbeeUart(Config& cfg, MqttManager& mqtt, Zone& z1, Zone& z2, Zone& z3);
@@ -64,6 +65,9 @@ public:
     static bool validCommand(const char* cmd);
     // Clé de sonde acceptée pour l'affectation d'une zone.
     static bool validSensorKey(const char* key);
+    // Source ambiante d'une zone : "auto", une clé de sonde, ou une fusion
+    // "min:<clé>,<clé>[,...]" / "max:..." / "avg:..." (2 à kMaxFusionSensors sondes distinctes).
+    static bool validZoneSource(const char* source);
     static bool validIeee(const char* ieee);
 
     void syncZonesConfig();
@@ -102,8 +106,10 @@ public:
         return _lastTempMs ? static_cast<int32_t>((nowMs - _lastTempMs) / 1000UL) : -1;
     }
 
-    // Température valide de la source affectée à une zone ("auto" ou clé de sonde).
-    float sensorTemperature(const char* key, uint32_t nowMs) const;
+    // Température valide de la source affectée à une zone ("auto", clé de sonde ou fusion).
+    float sensorTemperature(const char* source, uint32_t nowMs) const;
+    // Nombre de sondes de la source actuellement valides (0 si aucune mesure exploitable).
+    uint8_t zoneSourceValidCount(const char* source, uint32_t nowMs) const;
 
     size_t deviceCount() const;
     const ZigbeeDevice* deviceAt(size_t index) const;   // index sur les entrées utilisées
@@ -154,6 +160,10 @@ private:
     void publishCoordinatorStatus(const char* json, bool retain);
     void markAllMqttDirty();
     void propagateZones(uint32_t nowMs);
+    // Évalue une source de zone ; mask = sondes valides retenues (bit i = i-ème sonde de la fusion).
+    bool evaluateZoneSource(const char* source, uint32_t nowMs, float& temperature, uint32_t& stamp,
+                            uint8_t& mask) const;
+    bool sensorUsedByZone(const char* key) const;
     void loadAlias(ZigbeeDevice& d) const;
 
     ZigbeeDevice* findMutable(const char* key);
@@ -186,6 +196,7 @@ private:
     // Horodatage de la mesure appliquée à chaque zone (évite de rafraîchir l'âge sans nouvelle mesure).
     uint32_t _zoneTempStamp[3] = {0, 0, 0};
     bool _zoneExpired[3] = {false, false, false};
+    uint8_t _zoneMask[3] = {0, 0, 0};
 
     char _lastStatus[256] = {};
     uint32_t _lastStatusMs = 0;

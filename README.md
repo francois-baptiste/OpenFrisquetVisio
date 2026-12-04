@@ -211,9 +211,13 @@ d'expiration (15 min par défaut) passe hors ligne.
 
 **Zones** : en mode **Satellite virtuel (sonde Zigbee)**, chaque zone choisit sa sonde
 dans **Paramètres → Chaudière** : une sonde précise (IEEE), ou `auto` (dernière
-température reçue, toutes sondes confondues, comportement mono-sonde historique).
-Sans mesure valide de cette sonde pendant le délai d'expiration, la température
-ambiante de la zone est invalidée.
+température reçue, toutes sondes confondues, comportement mono-sonde historique),
+ou une **fusion** de 2 à 6 sondes : minimum, maximum ou moyenne de leurs
+températures (par exemple la plus froide de deux chambres). Côté API, la source
+s'écrit `min:<ieee>,<ieee>`, `max:…` ou `avg:…`. Sans mesure valide de la source
+pendant le délai d'expiration, la température ambiante de la zone est invalidée ;
+pour une fusion, une sonde muette est simplement écartée du calcul et la zone
+n'expire que lorsque plus aucune de ses sondes n'est valide.
 
 **MQTT** (même connexion et même préfixe que le reste d'OpenFrisquetVisio, `frisquet` par défaut) :
 

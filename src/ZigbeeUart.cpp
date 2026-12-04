@@ -1,4 +1,5 @@
 #include "ZigbeeUart.h"
+#include <algorithm>
 #include <cstring>
 #include <cmath>
 #include <strings.h>
@@ -120,6 +121,57 @@ bool ZigbeeUart::validSensorKey(const char* key) {
     return strcmp(key, "auto") == 0 || strcmp(key, "default") == 0 || validIeee(key) || validShortAddr(key);
 }
 
+namespace {
+
+enum class FusionOp : uint8_t { NONE, MIN, MAX, AVG };
+
+struct FusionSpec {
+    FusionOp op = FusionOp::NONE;
+    uint8_t count = 0;
+    char keys[ZigbeeUart::kMaxFusionSensors][17] = {};
+};
+
+// "min:k1,k2" / "max:..." / "avg:..." : 2 à kMaxFusionSensors clés de sonde distinctes (pas "auto").
+bool parseFusion(const char* source, FusionSpec& spec) {
+    spec = FusionSpec();
+    if (!source) return false;
+    if (strncmp(source, "min:", 4) == 0) spec.op = FusionOp::MIN;
+    else if (strncmp(source, "max:", 4) == 0) spec.op = FusionOp::MAX;
+    else if (strncmp(source, "avg:", 4) == 0) spec.op = FusionOp::AVG;
+    else return false;
+
+    const char* p = source + 4;
+    for (;;) {
+        const char* comma = strchr(p, ',');
+        const size_t len = comma ? static_cast<size_t>(comma - p) : strlen(p);
+        if (len == 0 || len > 16 || spec.count >= ZigbeeUart::kMaxFusionSensors) return false;
+        char key[17];
+        memcpy(key, p, len);
+        key[len] = '\0';
+        if (strcmp(key, "auto") == 0 || !ZigbeeUart::validSensorKey(key)) return false;
+        for (uint8_t i = 0; i < spec.count; ++i) {
+            if (strcasecmp(spec.keys[i], key) == 0) return false;
+        }
+        memcpy(spec.keys[spec.count++], key, len + 1);
+        if (!comma) break;
+        p = comma + 1;
+    }
+    return spec.count >= 2;
+}
+
+uint8_t popcount8(uint8_t v) {
+    uint8_t n = 0;
+    for (; v; v &= static_cast<uint8_t>(v - 1)) ++n;
+    return n;
+}
+
+}  // namespace
+
+bool ZigbeeUart::validZoneSource(const char* source) {
+    FusionSpec spec;
+    return validSensorKey(source) || parseFusion(source, spec);
+}
+
 // ---------------------------------------------------------------------------
 // Zones
 // ---------------------------------------------------------------------------
@@ -133,15 +185,87 @@ void ZigbeeUart::syncZonesConfig() {
             // Changement de configuration à chaud : réappliquer ou expirer selon la nouvelle source.
             _zoneTempStamp[i] = kForceZoneStamp;
             _zoneExpired[i] = false;
+            _zoneMask[i] = 0;
         }
     }
     propagateZones(millis());
 }
 
-float ZigbeeUart::sensorTemperature(const char* key, uint32_t nowMs) const {
-    if (!key || strcmp(key, "auto") == 0) return currentTemperature(nowMs);
-    const ZigbeeDevice* d = findDevice(key);
-    return d && sensorValid(*d, nowMs) ? d->temp : NAN;
+bool ZigbeeUart::evaluateZoneSource(const char* source, uint32_t nowMs, float& temperature, uint32_t& stamp,
+                                    uint8_t& mask) const {
+    temperature = NAN;
+    stamp = 0;
+    mask = 0;
+    if (!source || strcmp(source, "auto") == 0) {
+        if (!hasValidTemperature(nowMs)) return false;
+        temperature = _lastTemperature;
+        stamp = _lastTempMs;
+        mask = 1;
+        return true;
+    }
+
+    FusionSpec spec;
+    if (!parseFusion(source, spec)) {
+        const ZigbeeDevice* d = findDevice(source);
+        if (!d || !sensorValid(*d, nowMs)) return false;
+        temperature = d->temp;
+        stamp = d->lastTempMs;
+        mask = 1;
+        return true;
+    }
+
+    // Fusion : seules les sondes encore valides participent ; l'horodatage retenu est celui
+    // de la mesure la plus récente, pour réappliquer la zone à chaque nouvelle mesure d'un membre.
+    float acc = 0.0f;
+    uint8_t n = 0;
+    uint32_t newestAge = 0;
+    for (uint8_t i = 0; i < spec.count; ++i) {
+        const ZigbeeDevice* d = findDevice(spec.keys[i]);
+        if (!d || !sensorValid(*d, nowMs)) continue;
+        const uint32_t age = nowMs - d->lastTempMs;
+        if (n == 0 || age < newestAge) {
+            newestAge = age;
+            stamp = d->lastTempMs;
+        }
+        if (n == 0) acc = d->temp;
+        else if (spec.op == FusionOp::MIN) acc = std::min(acc, d->temp);
+        else if (spec.op == FusionOp::MAX) acc = std::max(acc, d->temp);
+        else acc += d->temp;
+        ++n;
+        mask |= static_cast<uint8_t>(1U << i);
+    }
+    if (n == 0) return false;
+    temperature = spec.op == FusionOp::AVG ? acc / n : acc;
+    return true;
+}
+
+float ZigbeeUart::sensorTemperature(const char* source, uint32_t nowMs) const {
+    float temperature;
+    uint32_t stamp;
+    uint8_t mask;
+    return evaluateZoneSource(source, nowMs, temperature, stamp, mask) ? temperature : NAN;
+}
+
+uint8_t ZigbeeUart::zoneSourceValidCount(const char* source, uint32_t nowMs) const {
+    float temperature;
+    uint32_t stamp;
+    uint8_t mask;
+    evaluateZoneSource(source, nowMs, temperature, stamp, mask);
+    return popcount8(mask);
+}
+
+bool ZigbeeUart::sensorUsedByZone(const char* key) const {
+    if (!key || !key[0]) return false;
+    for (uint8_t z = 1; z <= 3; ++z) {
+        const char* source = _cfg.zigbeeZoneSensor(z).c_str();
+        if (strcasecmp(source, key) == 0) return true;
+        FusionSpec spec;
+        if (!parseFusion(source, spec)) continue;
+        for (uint8_t i = 0; i < spec.count; ++i) {
+            if (strcasecmp(spec.keys[i], key) == 0) return true;
+        }
+    }
+    return false;
 }
 
 void ZigbeeUart::propagateZones(uint32_t nowMs) {
@@ -149,31 +273,29 @@ void ZigbeeUart::propagateZones(uint32_t nowMs) {
     const bool zoneOn[3] = {_cfg.useZone1(), _cfg.useZone2(), _cfg.useZone3()};
     for (uint8_t i = 0; i < 3; ++i) {
         if (!zoneOn[i] || !_cfg.useZigbeeZone(i + 1)) continue;
-        const String& key = _cfg.zigbeeZoneSensor(i + 1);
-        bool valid = false;
+        const String& source = _cfg.zigbeeZoneSensor(i + 1);
         float temperature = NAN;
         uint32_t stamp = 0;
-        if (key == "auto") {
-            valid = hasValidTemperature(nowMs);
-            temperature = _lastTemperature;
-            stamp = _lastTempMs;
-        } else if (const ZigbeeDevice* d = findDevice(key.c_str())) {
-            valid = sensorValid(*d, nowMs);
-            temperature = d->temp;
-            stamp = d->lastTempMs;
-        }
+        uint8_t mask = 0;
+        const bool valid = evaluateZoneSource(source.c_str(), nowMs, temperature, stamp, mask);
 
         if (valid) {
-            if (stamp != _zoneTempStamp[i]) {
+            if (stamp != _zoneTempStamp[i] || mask != _zoneMask[i]) {
+                if (_zoneMask[i] != 0 && mask != _zoneMask[i]) {
+                    info("[ZIGBEE] Zone %u : fusion '%s' calculée sur %u sonde(s) valide(s).",
+                         static_cast<unsigned>(i + 1), source.c_str(), static_cast<unsigned>(popcount8(mask)));
+                }
                 _zones[i]->actualiserAmbianteZigbee(temperature);
                 _zoneTempStamp[i] = stamp;
+                _zoneMask[i] = mask;
                 _zoneExpired[i] = false;
             }
         } else if (!_zoneExpired[i] && _zoneTempStamp[i] != 0) {
             _zones[i]->expirerAmbianteZigbee();
             _zoneExpired[i] = true;
+            _zoneMask[i] = 0;
             warning(String("[ZIGBEE] Zone ") + String(static_cast<unsigned>(i + 1))
-                    + " : aucune mesure valide de la sonde '" + key + "', température ambiante expirée.");
+                    + " : aucune mesure valide de la source '" + source + "', température ambiante expirée.");
         }
     }
 }
@@ -259,11 +381,7 @@ ZigbeeDevice* ZigbeeUart::upsertDevice(const char* ieee, const char* src, uint32
             ZigbeeDevice* victim = nullptr;
             for (int pass = 0; pass < 2 && !victim; ++pass) {
                 for (auto& slot : _devices) {
-                    bool assigned = false;
-                    for (uint8_t z = 1; z <= 3 && pass == 0; ++z) {
-                        assigned |= strcasecmp(_cfg.zigbeeZoneSensor(z).c_str(), slot.key) == 0;
-                    }
-                    if (assigned) continue;
+                    if (pass == 0 && sensorUsedByZone(slot.key)) continue;
                     if (!victim || (nowMs - slot.lastSeenMs) > (nowMs - victim->lastSeenMs)) victim = &slot;
                 }
             }

@@ -637,7 +637,8 @@ static String zigbeeStateJson(FrisquetManager& manager) {
   for (uint8_t z = 1; z <= 3; ++z) {
     if (z > 1) json += ",";
     json += "{\"key\":\"" + jsonEscape(cfg.zigbeeZoneSensor(z)) + "\",\"temperature\":"
-         + jsonFloat(zb.sensorTemperature(cfg.zigbeeZoneSensor(z).c_str(), nowMs)) + "}";
+         + jsonFloat(zb.sensorTemperature(cfg.zigbeeZoneSensor(z).c_str(), nowMs))
+         + ",\"validSensors\":" + String(zb.zoneSourceValidCount(cfg.zigbeeZoneSensor(z).c_str(), nowMs)) + "}";
   }
   json += "],\"devices\":[";
   for (size_t i = 0; i < zb.deviceCount(); ++i) {
@@ -845,8 +846,10 @@ void Portal::handlePostZigbee() {
     JsonVariantConst v = doc[champ.c_str()];
     if (v.isNull()) continue;
     const char* key = v.as<const char*>();
-    if (!key || !ZigbeeUart::validSensorKey(key)) {
-      refuser(400, "Sonde Zigbee invalide pour la zone " + String(z) + " (auto ou IEEE).");
+    if (!key || !ZigbeeUart::validZoneSource(key)) {
+      refuser(400, "Sonde Zigbee invalide pour la zone " + String(z)
+                   + " (auto, IEEE ou fusion min:/max:/avg: de 2 à "
+                   + String(ZigbeeUart::kMaxFusionSensors) + " sondes).");
       return;
     }
     nextSensor[z - 1] = key;

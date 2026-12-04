@@ -471,6 +471,57 @@ int main() {
     zb.syncZonesConfig();
     assert(z2.expirations == 2 && std::isnan(z2.ambient));
 
+    // 15b. Fusion de sondes (min / max / moyenne) pour le satellite virtuel
+    assert(ZigbeeUart::validZoneSource("auto") && ZigbeeUart::validZoneSource(A));
+    assert(ZigbeeUart::validZoneSource((std::string("min:") + A + "," + B).c_str()));
+    assert(ZigbeeUart::validZoneSource("avg:0xF5CE,default"));
+    assert(ZigbeeUart::validZoneSource("max:0x0001,0x0002,0x0003,0x0004,0x0005,0x0006"));
+    assert(!ZigbeeUart::validZoneSource("max:0x0001,0x0002,0x0003,0x0004,0x0005,0x0006,0x0007"));
+    assert(!ZigbeeUart::validZoneSource((std::string("min:") + A).c_str()));            // une seule sonde
+    assert(!ZigbeeUart::validZoneSource((std::string("min:") + A + "," + A).c_str()));  // doublon
+    assert(!ZigbeeUart::validZoneSource((std::string("med:") + A + "," + B).c_str()));
+    assert(!ZigbeeUart::validZoneSource((std::string("min:") + A + ",," + B).c_str()));
+    assert(!ZigbeeUart::validZoneSource((std::string("min:") + A + "," + B + ",").c_str()));
+    assert(!ZigbeeUart::validZoneSource((std::string("min:auto,") + B).c_str()));
+    assert(!ZigbeeUart::validZoneSource("min:") && !ZigbeeUart::validZoneSource(nullptr));
+    // A = 21.0 (905000), B = 19.5 (910000)
+    const std::string fusMin = std::string("min:") + A + "," + B;
+    const std::string fusMax = std::string("max:") + A + "," + B;
+    const std::string fusAvg = std::string("avg:") + A + "," + B;
+    cfg.zigbeeZoneSensor(2, fusMin.c_str());
+    zb.syncZonesConfig();
+    assert(std::fabs(z2.ambient - 19.5f) < 0.001f);
+    assert(zb.zoneSourceValidCount(fusMin.c_str(), g_nowMs) == 2);
+    assert(std::fabs(zb.sensorTemperature(fusMin.c_str(), g_nowMs) - 19.5f) < 0.001f);
+    g_nowMs += 1000;
+    Serial1.inject(std::string("{\"ieee\":\"") + B + "\",\"src\":\"0x1A2B\",\"ep\":1,\"temp\":22.0,\"unit\":\"C\"}\n");
+    pump(zb);
+    assert(std::fabs(z2.ambient - 21.0f) < 0.001f);   // B remonte : le minimum devient A
+    cfg.zigbeeZoneSensor(2, fusMax.c_str());
+    zb.syncZonesConfig();
+    assert(std::fabs(z2.ambient - 22.0f) < 0.001f);
+    cfg.zigbeeZoneSensor(2, fusAvg.c_str());
+    zb.syncZonesConfig();
+    assert(std::fabs(z2.ambient - 21.5f) < 0.001f);
+    // Une sonde de la fusion expire : calcul sur les sondes restantes, sans expirer la zone
+    const unsigned z2ExpBefore = z2.expirations;
+    g_nowMs = 1800000;
+    Serial1.inject(std::string("{\"ieee\":\"") + B + "\",\"src\":\"0x1A2B\",\"ep\":1,\"temp\":22.0,\"unit\":\"C\"}\n");
+    pump(zb);
+    assert(std::fabs(z2.ambient - 21.5f) < 0.001f);
+    g_nowMs = 905000 + 900000;                        // A : 900 s sans mesure
+    pump(zb);
+    assert(zb.zoneSourceValidCount(fusAvg.c_str(), g_nowMs) == 1);
+    assert(std::fabs(z2.ambient - 22.0f) < 0.001f && z2.expirations == z2ExpBefore);
+    g_nowMs = 1800000 + 900000;                       // plus aucune sonde valide : zone expirée
+    pump(zb);
+    assert(zb.zoneSourceValidCount(fusAvg.c_str(), g_nowMs) == 0);
+    assert(std::isnan(z2.ambient) && z2.expirations == z2ExpBefore + 1);
+    assert(std::isnan(zb.sensorTemperature(fusAvg.c_str(), g_nowMs)));
+    // Les sondes membres d'une fusion sont protégées de l'éviction (vérifié en 16)
+    cfg.zigbeeZoneSensor(2, (std::string("min:00124b0000000888,") + B).c_str());
+    zb.syncZonesConfig();
+
     // 16. Registre plein (12) : éviction de la moins récente non affectée à une zone
     for (int i = 0; i < 12; ++i) {
         char ieee[17];
@@ -483,6 +534,7 @@ int main() {
     assert(zb.evictedCount() > 0);
     assert(zb.findDevice(A));                     // affectée à la zone 1 : conservée
     assert(zb.findDevice("00124b0000000888"));    // affectée à la zone 2 : conservée
+    assert(zb.findDevice(B));                     // membre de la fusion de la zone 2 : conservée
     assert(zb.findDevice("ffff00000000000b"));    // la plus récente est présente
 
     // 17. Expiration globale (mode auto) avec franchissement du rollover millis() 32 bits

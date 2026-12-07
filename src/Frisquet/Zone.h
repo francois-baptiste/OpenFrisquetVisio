@@ -55,6 +55,10 @@ class Zone {
         bool appliquerTemperatures(float confort, float reduit, float horsGel, const char** erreur = nullptr);
         bool appliquerTemperatureBoost(float temperature, const char** erreur = nullptr);
         bool appliquerTemperatureAmbiante(float temperature, const char** erreur = nullptr);
+        void setSondeZigbee(bool actif);
+        bool sondeZigbee() const { return _sondeZigbee; }
+        bool actualiserAmbianteZigbee(float temperature);
+        void expirerAmbianteZigbee();
         static const char* verifierTemperatures(float confort, float reduit, float horsGel);
         // Bits : 1 pilotage, 2 Auto disponible, 4 dérogation disponible.
         uint8_t capacitesPilotage() const;
@@ -226,6 +230,7 @@ class Zone {
         void publierMode();
         void actualiserConsigne();
         bool _pilotageActif = false;
+        bool _sondeZigbee = false;
         bool _mqttPret = false;
         bool _mqttConnecte = false;
         uint8_t _capacitesPubliees = 0xFF;

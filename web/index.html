@@ -54,9 +54,10 @@
     .consumption th,.consumption td{padding:8px;border-bottom:1px solid var(--border);text-align:right}.consumption th:first-child{text-align:left}
     .consumption .partial{background:var(--surface-soft);color:var(--muted)}.consumption .partial-note{display:block;font-size:12px;font-weight:400}
     .diagnostics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}.diagnostic{padding:16px 18px;border:1px solid var(--border);border-radius:16px;background:#fff;color:var(--navy);font-weight:750}.diagnostic span{margin-right:8px}
+    .zigbee-panel{padding:20px}.zigbee-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}.zigbee-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px!important;word-break:break-all}.zigbee-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.zigbee-devices{overflow-x:auto;margin-bottom:14px}.zigbee-devices table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.zigbee-devices th,.zigbee-devices td{padding:7px 8px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}.zigbee-devices th{color:var(--muted);font-weight:600}.zigbee-devices .offline{opacity:.55}.zigbee-devices .alias-btn{border:0;background:none;cursor:pointer;padding:0 4px;font-size:13px}
     .notice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 20px;margin-bottom:18px;padding:20px 24px;border-radius:16px;background:#b42318;color:#fff;box-shadow:0 12px 32px rgba(180,35,24,.3)}.notice p{margin:0;max-width:760px}.notice strong{display:block;margin-bottom:4px;font-size:20px}.notice .btn{border-color:#fff;color:#b42318}
     footer{padding:18px 0 34px;color:var(--muted);font-size:12px;text-align:center}.skeleton{color:#a2acba}
-    @media(max-width:900px){.hero{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}.zones{grid-template-columns:1fr}.diagnostics{grid-template-columns:1fr}}
+    @media(max-width:900px){.hero{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}.zones,.zigbee-grid{grid-template-columns:1fr}.diagnostics{grid-template-columns:1fr}}
     @media(max-width:560px){.shell{width:min(100% - 20px,1180px)}.topbar-inner{min-height:66px}.logo{width:190px}.btn-label{display:none}.hero-main,.boiler-state{padding:20px}.metrics{grid-template-columns:1fr 1fr;gap:10px}.metric{padding:15px;min-height:126px}.metric-value{font-size:22px}}
     .metrics.trio{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:560px){.metrics.trio{grid-template-columns:1fr 1fr}}
   </style>
@@ -118,6 +119,31 @@
     </div>
 
     <div class="section-head"><h2>🛋️ Zones de chauffage</h2><div class="actions"><a class="btn" id="satelliteLink" href="/satellite" hidden>Satellite virtuel</a><a class="btn" href="/programming">Programmation</a></div></div><section class="zones" id="zones"><div class="empty">Chargement des zones…</div></section>
+
+    <div id="zigbeeSection" hidden>
+      <div class="section-head"><h2>📡 Sondes Zigbee (ESP32‑H2 · UART1)</h2><span class="updated" id="zigbeePins">UART1</span></div>
+      <section class="panel zigbee-panel">
+        <div class="zigbee-grid">
+          <div class="zone-value"><span>Dernière température Zigbee</span><strong id="zigbeeTemp">—</strong><div class="metric-note" id="zigbeeTempNote">En attente de mesure</div></div>
+          <div class="zone-value"><span>Dernière réponse status H2</span><strong class="zigbee-code" id="zigbeeStatusText">—</strong><div class="metric-note" id="zigbeeStatusNote">Aucune réponse reçue</div></div>
+          <div class="zone-value"><span>Affectation sonde ambiante</span><strong id="zigbeeZonesText">Écoute seule</strong><div class="metric-note" id="zigbeeZonesNote">Configurable dans Paramètres</div></div>
+        </div>
+        <div class="zigbee-devices">
+          <table id="zigbeeDevicesTable" hidden>
+            <thead><tr><th>Nom</th><th>IEEE</th><th>Modèle</th><th>Temp.</th><th>Humidité</th><th>Pression</th><th>Batterie</th><th>Dernière mesure</th><th>Zones</th></tr></thead>
+            <tbody id="zigbeeDeviceRows"></tbody>
+          </table>
+          <div class="metric-note" id="zigbeeDevicesNote">Aucune sonde détectée pour l’instant.</div>
+        </div>
+        <div class="zigbee-actions">
+          <button class="btn" id="zigbeeStatusBtn" type="button">🔍 Statut H2</button>
+          <button class="btn" id="zigbeeDevicesBtn" type="button">📋 Rafraîchir les sondes</button>
+          <button class="btn" id="zigbeePermitJoinBtn" type="button">🔗 Appairer sonde (Permit Join)</button>
+          <button class="btn" id="zigbeeSwapPinsBtn" type="button">⇄ Inverser RX/TX</button>
+          <span class="updated" id="zigbeeActionMsg" hidden></span>
+        </div>
+      </section>
+    </div>
 
     <details class="panel consumption" id="dailyConsumption" data-machine="chaudiere">
       <summary>Consommation quotidienne</summary>
@@ -181,9 +207,10 @@
       return (demande==null?"":`<div class="zone-value"><span>Demande de chauffe</span><strong>${demande?"Oui":"Non"}</strong></div>`)
         +(mini==null&&maxi==null?"":`<div class="zone-value"><span>Départ mini / maxi</span><strong>${paire(mini,maxi,"°C")}</strong></div>`);
     }
+    const ago = sec => sec == null ? null : sec < 90 ? "il y a " + sec + " s" : sec < 5400 ? "il y a " + Math.round(sec / 60) + " min" : "il y a " + Math.round(sec / 3600) + " h";
     function renderZones(zones,mesuresPac=null){
       const container=$("#zones");const enabled=(zones||[]).filter(zone=>zone.enabled);
-      $("#satelliteLink").hidden=!enabled.some(zone=>zone.source==="Satellite virtuel");
+      $("#satelliteLink").hidden=!enabled.some(zone=>zone.source&&zone.source.startsWith("Satellite virtuel"));
       if(!enabled.length){container.innerHTML='<div class="empty">Aucune zone de chauffage n’est activée.</div>';return}
       container.innerHTML=enabled.map(zone=>`<article class="zone"><div class="zone-head"><div class="zone-title"><span>🛋️</span><h3>Zone ${zone.id}</h3></div><span class="mode">${zone.mode||"Inconnu"}${zone.boost&&zone.mode!=="Boost"?" · Boost":""}</span></div><div class="zone-values"><div class="zone-value"><span>Ambiance</span><strong>${value(zone.ambientTemperature,"°C")}</strong></div><div class="zone-value"><span>Consigne</span><strong>${value(zone.setpointTemperature,"°C")}</strong></div><div class="zone-value"><span>Départ</span><strong>${value(zone.flowTemperature,"°C")}</strong></div><div class="zone-value"><span>Consigne départ</span><strong>${value(zone.flowSetpointTemperature,"°C")}</strong></div>${mesuresPac?valeursPacZone(zone,mesuresPac):""}</div><div class="zone-source">Source : ${zone.source||"inconnue"}</div><suivi-commande-zone data-zone="${zone.id}"></suivi-commande-zone></article>`).join("")
       for(const carte of container.querySelectorAll?.("suivi-commande-zone") || []) {
@@ -194,6 +221,49 @@
           await loadDashboard();
         });
       }
+    }
+    function renderZigbee(zb){
+      const section=$("#zigbeeSection");if(!section)return;
+      if(!zb||!zb.enabled){section.hidden=true;return}
+      section.hidden=false;
+      setText("#zigbeePins",`RX GPIO${zb.rxPin} · TX GPIO${zb.txPin}${zb.swapPins?" (inversés)":""} · ${zb.baud||115200} bauds`);
+      setText("#zigbeeTemp",zb.temperature==null?"—":value(zb.temperature,"°C")+(zb.expired?" (expirée)":""));
+      const tempAge=ago(zb.ageSec);
+      setText("#zigbeeTempNote",zb.valid&&tempAge?"Reçue "+tempAge:zb.expired&&tempAge?"Mesure expirée ("+tempAge+")":"En attente de trame JSON sur RX GPIO"+zb.rxPin);
+      setText("#zigbeeStatusText",zb.lastStatus||"Aucune réponse status");
+      const statusAge=ago(zb.lastStatusAgeSec);
+      setText("#zigbeeStatusNote",(statusAge?"Reçu "+statusAge+" · ":"")+(zb.rxTempCount||0)+" mesure(s), "+(zb.ignoredLines||0)+" log(s) ignoré(s)");
+      const activeZones=(zb.zones||[]).map((on,idx)=>on?"Zone "+(idx+1):null).filter(Boolean);
+      renderZigbeeDevices(zb);
+      setText("#zigbeeZonesText",activeZones.length?activeZones.map(label=>{const sensor=(zb.zoneSensors||[])[Number(label.slice(5))-1]||{};const t=sensor.temperature==null?"":" = "+Number(sensor.temperature).toFixed(1).replace(".",",")+" °C";return label+" ← "+zbSourceLabel(zb,sensor.key||"auto")+t}).join(", "):"Écoute seule");
+      setText("#zigbeeZonesNote",activeZones.length?"Température ambiante injectée automatiquement":"Sélectionnable dans Paramètres ou Satellite virtuel");
+    }
+    function zbSourceKeys(key){const m=/^(min|max|avg):(.+)$/.exec(key||"");return m?m[2].split(","):[key]}
+    function zbSourceLabel(zb,key){if(!key||key==="auto")return"auto";const name=k=>{const d=(zb.devices||[]).find(x=>x.key===k);return d?d.name:k};const m=/^(min|max|avg):(.+)$/.exec(key);if(!m)return name(key);return({min:"min",max:"max",avg:"moyenne"})[m[1]]+"("+m[2].split(",").map(name).join(", ")+")"}
+    function renderZigbeeDevices(zb){
+      const rows=$("#zigbeeDeviceRows"),table=$("#zigbeeDevicesTable"),note=$("#zigbeeDevicesNote");if(!rows||!table)return;
+      const devices=zb.devices||[];table.hidden=!devices.length;
+      if(note)note.textContent=devices.length?devices.length+" sonde(s) sur "+(zb.maxDevices||12)+" · MQTT : "+(zb.mqttTopic||"")+"/<ieee>/state":"Aucune sonde détectée. Appuie sur « Rafraîchir les sondes » ou ouvre l’appairage.";
+      const zonesFor=key=>(zb.zoneSensors||[]).map((sensor,idx)=>(zb.zones||[])[idx]&&sensor&&zbSourceKeys(sensor.key).includes(key)?"Z"+(idx+1):null).filter(Boolean).join(" ");
+      rows.replaceChildren(...devices.map(d=>{
+        const tr=document.createElement("tr");if(!d.online)tr.className="offline";
+        const cell=text=>{const td=document.createElement("td");td.textContent=text;tr.appendChild(td);return td};
+        const nameCell=cell(d.name||d.key);nameCell.title=d.alias?"Alias personnalisé":"Cliquer sur ✏️ pour renommer";
+        if(d.ieee){const edit=document.createElement("button");edit.type="button";edit.className="alias-btn";edit.textContent="✏️";edit.title="Renommer la sonde";edit.addEventListener("click",()=>renameZigbee(d));nameCell.appendChild(edit)}
+        cell(d.ieee||d.key).classList.add("zigbee-code");
+        cell([d.manufacturer,d.model].filter(Boolean).join(" · ")||"—");
+        cell(value(d.temp,"°C",2));cell(value(d.hum,"%"));cell(d.press==null?"—":integer(d.press,"hPa"));
+        cell(d.batt==null?(d.volt==null?"—":integer(d.volt,"mV")):integer(d.batt,"%")+(d.volt==null?"":" · "+integer(d.volt,"mV")));
+        cell((d.online?"":"hors ligne · ")+(ago(d.tempAgeSec)||ago(d.lastSeenSec)||"—"));
+        cell(zonesFor(d.key)||"—");
+        return tr}));
+    }
+    async function renameZigbee(device){
+      const alias=prompt("Nom de la sonde "+(device.ieee||device.key)+" (32 caractères max, vide = nom par défaut) :",device.alias||"");
+      if(alias===null)return;
+      const msg=$("#zigbeeActionMsg");if(msg){msg.hidden=false;msg.textContent="Enregistrement du nom…"}
+      try{const response=await fetch("/api/zigbee",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({aliasKey:device.key,alias:alias.trim().slice(0,32)})});const json=await response.json();if(!response.ok||!json.ok)throw new Error(json.err||"Refusé");if(json.zigbee)renderZigbee(json.zigbee);if(msg)msg.textContent=json.msg||"Nom enregistré."}
+      catch(error){if(msg)msg.textContent="Erreur : "+(error.message||"échec")}
     }
     function renderMonthlyConsumption(data,prefix="monthlyConsumption"){
       const available=data&&Array.isArray(data.heating)&&Array.isArray(data.hotWater)&&data.heating.length===12&&data.hotWater.length===12;
@@ -256,7 +326,7 @@
         setText("#gasPeriod","Chauffage / ECS · "+dateGaz);
         const heatingGas=integer(boiler.heatingConsumption,"kWh"),hotWaterGas=integer(boiler.hotWaterConsumption,"kWh");setText("#gasConsumption",heatingGas==="—"&&hotWaterGas==="—"?"—":heatingGas+" / "+hotWaterGas);
       }
-      renderZones(data.zones,pac?data.heatPumpValues||{}:null);$("#lastUpdate").textContent="Mis à jour à "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit",second:"2-digit"})
+      renderZones(data.zones,pac?data.heatPumpValues||{}:null);renderZigbee(data.zigbee);$("#lastUpdate").textContent="Mis à jour à "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit",second:"2-digit"})
     }
     let dailyMonth="",dailyController=null;
     function renderDailyConsumption(data){
@@ -378,6 +448,17 @@
       catch(error){setStatus("#wifiStatus","Données indisponibles","bad");$("#lastUpdate").textContent="Impossible d’actualiser le tableau de bord"}
       finally{clearTimeout(deadline);dashboardInFlight=false;if(button)button.disabled=false;scheduleDashboard()}
     }
+    async function zigbeeCommand(cmd,label){
+      const msg=$("#zigbeeActionMsg");if(msg){msg.hidden=false;msg.textContent=label+"…"}
+      try{
+        const response=await fetch("/api/zigbee",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd})});
+        const json=await response.json();
+        if(!response.ok||!json.ok)throw new Error(json.err||"Commande refusée");
+        if(json.zigbee)renderZigbee(json.zigbee);
+        if(msg)msg.textContent=json.msg||"Commande envoyée.";
+        setTimeout(loadDashboard,700);
+      }catch(error){if(msg)msg.textContent="Erreur : "+(error.message||"échec")}
+    }
     $("#dailyConsumption").addEventListener("toggle",()=>loadDailyConsumption(""));
     $("#dailyExport").addEventListener("click",downloadDailyCsv);
     const picker=$("#dailyMonth");
@@ -385,6 +466,10 @@
     $("#dailyPrev").addEventListener("click",()=>loadDailyConsumption(picker.options[picker.selectedIndex+1].value));
     $("#dailyNext").addEventListener("click",()=>loadDailyConsumption(picker.options[picker.selectedIndex-1].value));
     $("#refreshBtn").addEventListener("click",()=>{loadDashboard();loadDailyConsumption()});
+    $("#zigbeeStatusBtn")?.addEventListener("click",()=>zigbeeCommand("status","Demande de statut H2"));
+    $("#zigbeeDevicesBtn")?.addEventListener("click",()=>zigbeeCommand("devices","Demande de la liste des sondes"));
+    $("#zigbeePermitJoinBtn")?.addEventListener("click",()=>zigbeeCommand("permit_join","Ouverture de l’appairage Zigbee"));
+    $("#zigbeeSwapPinsBtn")?.addEventListener("click",()=>zigbeeCommand("swap_pins","Inversion RX/TX UART1"));
     document.addEventListener("visibilitychange",()=>{clearTimeout(dashboardTimer);dashboardTimer=null;if(!document.hidden)loadDashboard()});
     if(!document.hidden)loadDashboard();
   </script>

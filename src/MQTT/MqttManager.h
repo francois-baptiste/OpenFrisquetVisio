@@ -155,6 +155,11 @@ public:
     return ok;
   }
 
+  // Publication brute (passerelle Zigbee : topics et discovery hors modèle MqttEntity).
+  bool publish(const String& topic, const String& payload, bool retain) {
+    return publishRaw(topic, payload, 0, retain);
+  }
+
   static String compose(std::initializer_list<String> parts, char sep = '/') {
     String out;
     for (auto& p : parts) { if (out.length()) out += sep; out += p; }

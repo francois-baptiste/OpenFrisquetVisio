@@ -282,6 +282,64 @@ tentative de connexion, le tableau de bord indique « MQTT désactivé ». Avec 
 hôte renseigné mais injoignable, une tentative a lieu toutes les 15 s et peut
 bloquer jusqu'à ~3 s.
 
+### 📡 Passerelle Zigbee multi-sondes (ESP32-H2 en UART1)
+
+Sur Heltec WiFi LoRa 32 V3/V4, un **ESP32-H2 SuperMini** configuré en coordinateur
+Zigbee autonome ([esp32h2-zigbee-uart](https://github.com/francois-baptiste/esp32h2-zigbee-uart))
+peut être relié directement sur `Serial1` (`115200` bauds, `8N1`). OpenFrisquetVisio
+devient alors une passerelle Zigbee → MQTT complète (avec Home Assistant Auto-Discovery)
+et peut alimenter chaque zone avec la sonde de son choix, sans LiXee-Box.
+
+- `GPIO19` = RX Heltec (relié au TX / `GPIO24` de l'ESP32-H2)
+- `GPIO20` = TX Heltec (relié au RX / `GPIO23` de l'ESP32-H2)
+
+**Trames reçues** (une ligne JSON par trame, 511 caractères maximum, lecture non bloquante) :
+- mesures par sonde, éventuellement partielles :
+  `{"ieee":"00158d0001234567","src":"0xF5CE","ep":1,"temp":21.6,"unit":"C"}`,
+  puis `"hum"` (%), `"press"` (hPa), `"batt"` (%) et `"volt"` (mV). Une trame qui ne
+  contient que `hum` ou `batt` met à jour ce champ sans écraser la température.
+  Plages acceptées : `-30..+60 °C`, `0..100 %`, `300..1200 hPa`. Le format historique
+  `{"temp":20.5,"unit":"C"}` sans identité reste accepté (sonde `default`) ;
+- événements `{"event":"device_joined"|"device_ready"|"device_left",…}` ;
+- réponse à `{"cmd":"devices"}` : une ligne `{"device":{…}}` par sonde (modèle,
+  fabricant…), puis `{"status":"devices_end","count":N}` ;
+- réponses `status` / `error`. Les logs de démarrage non-JSON sont ignorés.
+
+**Registre des sondes** : jusqu'à 12 sondes en RAM, indexées par IEEE (à défaut,
+par adresse courte `src`, puis `default`). Quand le registre est plein, la sonde
+entendue le moins récemment est oubliée, sauf si elle alimente une zone. Les noms
+personnalisés sont stockés en NVS. Une sonde sans nouvelle trame depuis le délai
+d'expiration (15 min par défaut) passe hors ligne.
+
+**Zones** : en mode **Satellite virtuel (sonde Zigbee)**, chaque zone choisit sa sonde
+dans **Paramètres → Chaudière** : une sonde précise (IEEE), ou `auto` (dernière
+température reçue, toutes sondes confondues, comportement mono-sonde historique),
+ou une **fusion** de 2 à 6 sondes : minimum, maximum ou moyenne de leurs
+températures (par exemple la plus froide de deux chambres). Côté API, la source
+s'écrit `min:<ieee>,<ieee>`, `max:…` ou `avg:…`. Sans mesure valide de la source
+pendant le délai d'expiration, la température ambiante de la zone est invalidée ;
+pour une fusion, une sonde muette est simplement écartée du calcul et la zone
+n'expire que lorsque plus aucune de ses sondes n'est valide.
+
+**MQTT** (même connexion et même préfixe que le reste d'OpenFrisquetVisio, `frisquet` par défaut) :
+
+| Topic | Contenu |
+|-------|---------|
+| `<prefix>/zigbee/<ieee>/state` | JSON consolidé (retain) : `ieee`, `name`, `model`, `manufacturer`, `src`, `temp`, `hum`, `press`, `batt`, `volt` |
+| `<prefix>/zigbee/<ieee>/availability` | `online` / `offline` (retain) |
+| `<prefix>/zigbee/coordinator/status` | réponses `status` de l'ESP32-H2 (retain pour la réponse complète à `status`) |
+| `<prefix>/zigbee/cmd` | commandes entrantes : `status`, `devices`, `permit_join` ou `{"cmd":"permit_join","duration":60}`. `factory_reset` n'est **jamais** relayé depuis MQTT |
+| `homeassistant/sensor/ofv_zb_<ieee>_<métrique>/config` | discovery (retain) de `temperature`, `humidity`, `pressure`, `battery`, `voltage`, publiée à la première valeur de chaque métrique et à chaque reconnexion. Les entités sont regroupées par sonde dans un device `ofv_zb_<ieee>`, rattaché à OpenFrisquetVisio (`via_device`) |
+
+Seules les sondes identifiées par leur IEEE sont publiées sur MQTT. L'entité
+historique `temperatureZigbee` (dernière température reçue) est conservée.
+
+**Portail** : le tableau de bord liste les sondes (nom éditable, IEEE, modèle,
+température, humidité, pression, batterie, ancienneté) avec les boutons *Statut H2*,
+*Rafraîchir les sondes* (`devices`), *Permit Join* et *Inverser RX/TX*. Les mêmes
+réglages sont disponibles via l'API `GET` / `POST /api/zigbee` (`cmd`, `duration`,
+`zone1Sensor`…`zone3Sensor`, `aliasKey` + `alias`).
+
 ### 🔁 Mise à jour OTA
 - Portail : **Paramètres → Système → Mise à jour du firmware**.
 - Choisir le fichier `firmware-<environnement>.bin` de la release correspondant exactement à la carte, ou le `firmware.bin` de sa compilation locale.

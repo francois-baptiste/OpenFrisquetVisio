@@ -12,7 +12,8 @@ FrisquetManager::FrisquetManager(FrisquetRadio &radio, Config &cfg, MqttManager 
         _zone1(ID_ZONE_1, mqtt), _zone2(ID_ZONE_2, mqtt), _zone3(ID_ZONE_3, mqtt),
         _chaudiere(mqtt, cfg),
         _sondeExterieure(radio, cfg, mqtt), _connect(radio, cfg, mqtt, _zone1, _zone2, _zone3, _chaudiere),
-        _satelliteZ1(radio, cfg, mqtt, _zone1, _chaudiere), _satelliteZ2(radio, cfg, mqtt, _zone2, _chaudiere), _satelliteZ3(radio, cfg, mqtt, _zone3, _chaudiere) {}
+        _satelliteZ1(radio, cfg, mqtt, _zone1, _chaudiere), _satelliteZ2(radio, cfg, mqtt, _zone2, _chaudiere), _satelliteZ3(radio, cfg, mqtt, _zone3, _chaudiere),
+        _zigbee(cfg, mqtt, _zone1, _zone2, _zone3) {}
 
 void FrisquetManager::begin()
 {
@@ -22,6 +23,8 @@ void FrisquetManager::begin()
     _radio.setNetworkID(_cfg.getNetworkID());
 
     initMqtt();
+    // Positionner le mode sonde Zigbee des zones avant Zone::begin() (découverte MQTT sensor/number).
+    _zigbee.syncZonesConfig();
 
     if (_cfg.useZone1()) {
         if(_cfg.useSatelliteVirtualZ1()) {
@@ -95,6 +98,8 @@ void FrisquetManager::begin()
         _satelliteZ3.begin(_cfg.useSatelliteVirtualZ3());
     }
 
+    _zigbee.begin();
+
     _mqtt.publishAvailability(*_mqtt.getDevice("openFrisquetVisio"), true);
 
     _radio.onReceive([]()
@@ -110,6 +115,7 @@ void FrisquetManager::loop()
 {
     uint32_t now = millis();
 
+    _zigbee.loop();
     _radio.pollObservation();
     _satelliteZ1.pollObservation();
     _satelliteZ2.pollObservation();

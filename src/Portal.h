@@ -58,6 +58,8 @@ private:
   void handleSatellitePage();     // GET /satellite
   void handleGetSatellite();      // GET /api/satellite
   void handlePostSatellite();     // POST /api/satellite
+  void handleGetZigbee();         // GET /api/zigbee
+  void handlePostZigbee();        // POST /api/zigbee
   void handleGetConfig();        // GET /api/config
   void handlePostConfig();       // POST /api/config
   void handleReboot();           // POST /api/reboot

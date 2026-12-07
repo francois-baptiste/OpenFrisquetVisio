@@ -88,3 +88,4 @@ tests/fixtures/*
 
 !tests/test_open_meteo.py
 !tests/open-meteo.test.mjs
+!tests/test_zigbee_uart.py

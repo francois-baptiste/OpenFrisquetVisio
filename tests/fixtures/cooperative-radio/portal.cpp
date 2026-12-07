@@ -136,6 +136,31 @@ struct Config {
     bool _developerMode = true;
     bool developerMode() { return _developerMode; }
     void developerMode(bool v) { _developerMode = v; }
+    bool _useZigbee = true;
+    bool useZigbee() const { return _useZigbee; }
+    void useZigbee(bool v) { _useZigbee = v; }
+    uint8_t _zigbeeRxPin = 19, _zigbeeTxPin = 20;
+    uint8_t zigbeeRxPin() const { return _zigbeeRxPin; }
+    void zigbeeRxPin(uint8_t v) { _zigbeeRxPin = v; }
+    uint8_t zigbeeTxPin() const { return _zigbeeTxPin; }
+    void zigbeeTxPin(uint8_t v) { _zigbeeTxPin = v; }
+    bool _zigbeeSwapPins = false;
+    bool zigbeeSwapPins() const { return _zigbeeSwapPins; }
+    void zigbeeSwapPins(bool v) { _zigbeeSwapPins = v; }
+    uint16_t _zigbeeTimeoutSec = 1800;
+    uint16_t zigbeeTimeoutSec() const { return _zigbeeTimeoutSec; }
+    void zigbeeTimeoutSec(uint16_t v) { _zigbeeTimeoutSec = v; }
+    uint8_t _zigbeeZones = 0;
+    bool useZigbeeZone(uint8_t z) const { return (_zigbeeZones & (1U << (z - 1))) != 0; }
+    void useZigbeeZone(uint8_t z, bool v) {
+        if (v) _zigbeeZones |= (1U << (z - 1));
+        else _zigbeeZones &= ~(1U << (z - 1));
+    }
+};
+struct ZigbeeUart {
+    static bool validPins(uint8_t rx, uint8_t tx, bool = false) {
+        return rx != tx && rx != 8 && tx != 8 && rx <= 48 && tx <= 48;
+    }
 };
 namespace RadioSettings {
 bool validRxBandwidth(float v) {

@@ -178,7 +178,8 @@ bool Connect::applyInformation(const byte* data, size_t length, const uint32_t* 
     };
 
     if(getZone1().getSource() == Zone::SOURCE::CONNECT) {
-        getZone1().setTemperatureAmbiante(temperatureZone(buff.temperatureAmbianteZ1));
+        if (!getZone1().sondeZigbee())
+            getZone1().setTemperatureAmbiante(temperatureZone(buff.temperatureAmbianteZ1));
         if (!getZone1().enAttente() && (!zoneChanges || getZone1().getLastChange() == zoneChanges[0]))
             getZone1().setTemperatureConsigne(temperatureZone(buff.temperatureConsigneZ1));
     }
@@ -186,7 +187,8 @@ bool Connect::applyInformation(const byte* data, size_t length, const uint32_t* 
     getZone1().setTemperatureConsigneDepart(temperatureZone(buff.temperatureConsigneDepartZ1));
 
     if(getZone2().getSource() == Zone::SOURCE::CONNECT) {
-        getZone2().setTemperatureAmbiante(temperatureZone(buff.temperatureAmbianteZ2));
+        if (!getZone2().sondeZigbee())
+            getZone2().setTemperatureAmbiante(temperatureZone(buff.temperatureAmbianteZ2));
         if (!getZone2().enAttente() && (!zoneChanges || getZone2().getLastChange() == zoneChanges[1]))
             getZone2().setTemperatureConsigne(temperatureZone(buff.temperatureConsigneZ2));
     }
@@ -194,7 +196,8 @@ bool Connect::applyInformation(const byte* data, size_t length, const uint32_t* 
     getZone2().setTemperatureConsigneDepart(temperatureZone(buff.temperatureConsigneDepartZ2));
 
     if(getZone3().getSource() == Zone::SOURCE::CONNECT) {
-        getZone3().setTemperatureAmbiante(temperatureZone(buff.temperatureAmbianteZ3));
+        if (!getZone3().sondeZigbee())
+            getZone3().setTemperatureAmbiante(temperatureZone(buff.temperatureAmbianteZ3));
         if (!getZone3().enAttente() && (!zoneChanges || getZone3().getLastChange() == zoneChanges[2]))
             getZone3().setTemperatureConsigne(temperatureZone(buff.temperatureConsigneZ3));
     }

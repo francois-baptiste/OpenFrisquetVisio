@@ -420,6 +420,8 @@ void Portal::begin(bool startApFallbackIfNoWifi) {
   onAuthenticated("/satellite", HTTP_GET, &Portal::handleSatellitePage);
   onAuthenticated("/api/satellite", HTTP_GET, &Portal::handleGetSatellite);
   onAuthenticated("/api/satellite", HTTP_POST, &Portal::handlePostSatellite);
+  onAuthenticated("/api/zigbee", HTTP_GET, &Portal::handleGetZigbee);
+  onAuthenticated("/api/zigbee", HTTP_POST, &Portal::handlePostZigbee);
   onAuthenticated("/api/config", HTTP_GET, &Portal::handleGetConfig);
   onAuthenticated("/api/config", HTTP_POST, &Portal::handlePostConfig);
   onAuthenticated("/api/reboot", HTTP_POST, &Portal::handleReboot);
@@ -658,6 +660,87 @@ static String jsonHeureLocale(uint32_t date) {
   return String(texte);
 }
 
+static String zigbeeStateJson(FrisquetManager& manager) {
+  auto& cfg = manager.config();
+  auto& zb = manager.zigbee();
+  const uint32_t nowMs = millis();
+  const int32_t ageSec = zb.tempAgeSec(nowMs);
+  const int32_t statusAgeSec = zb.lastStatusAgeSec(nowMs);
+  const int32_t cmdAgeSec = zb.lastCommandAgeSec(nowMs);
+
+  String json;
+  json.reserve(1024 + zb.deviceCount() * 420);
+  json = "{";
+  json += "\"enabled\":" + String(cfg.useZigbee() ? "true" : "false") + ",";
+  json += "\"initialized\":" + String(zb.isInitialized() ? "true" : "false") + ",";
+  json += "\"rxPin\":" + String(zb.actualRxPin()) + ",";
+  json += "\"txPin\":" + String(zb.actualTxPin()) + ",";
+  json += "\"configuredRxPin\":" + String(cfg.zigbeeRxPin()) + ",";
+  json += "\"configuredTxPin\":" + String(cfg.zigbeeTxPin()) + ",";
+  json += "\"swapPins\":" + String(cfg.zigbeeSwapPins() ? "true" : "false") + ",";
+  json += "\"baud\":" + String(ZigbeeUart::kBaudRate) + ",";
+  json += "\"timeoutSec\":" + String(cfg.zigbeeTimeoutSec()) + ",";
+  json += "\"zones\":["
+       + String(cfg.useZigbeeZone(1) ? "true" : "false") + ","
+       + String(cfg.useZigbeeZone(2) ? "true" : "false") + ","
+       + String(cfg.useZigbeeZone(3) ? "true" : "false") + "],";
+  json += "\"temperature\":" + jsonFloat(zb.lastRawTemperature()) + ",";
+  json += "\"valid\":" + String(zb.hasValidTemperature(nowMs) ? "true" : "false") + ",";
+  json += "\"expired\":" + String(zb.isExpired() ? "true" : "false") + ",";
+  json += "\"ageSec\":" + (ageSec >= 0 ? String(ageSec) : String("null")) + ",";
+  json += "\"lastStatus\":" + (zb.lastStatus()[0] ? ("\"" + jsonEscape(String(zb.lastStatus())) + "\"") : String("null")) + ",";
+  json += "\"lastStatusAgeSec\":" + (statusAgeSec >= 0 ? String(statusAgeSec) : String("null")) + ",";
+  json += "\"lastCommand\":" + (zb.lastCommand()[0] ? ("\"" + jsonEscape(String(zb.lastCommand())) + "\"") : String("null")) + ",";
+  json += "\"lastCommandAgeSec\":" + (cmdAgeSec >= 0 ? String(cmdAgeSec) : String("null")) + ",";
+  json += "\"rxTempCount\":" + String(zb.rxTempCount()) + ",";
+  json += "\"rxStatusCount\":" + String(zb.rxStatusCount()) + ",";
+  json += "\"ignoredLines\":" + String(zb.ignoredLines()) + ",";
+  json += "\"invalidTempCount\":" + String(zb.invalidTempCount()) + ",";
+  json += "\"overflowCount\":" + String(zb.overflowCount()) + ",";
+  json += "\"txCmdCount\":" + String(zb.txCmdCount()) + ",";
+  json += "\"rxMeasureCount\":" + String(zb.rxMeasureCount()) + ",";
+  json += "\"rxEventCount\":" + String(zb.rxEventCount()) + ",";
+  json += "\"evictedCount\":" + String(zb.evictedCount()) + ",";
+  json += "\"lastDevicesCount\":" + (zb.lastDevicesCount() >= 0 ? String(zb.lastDevicesCount()) : String("null")) + ",";
+  json += "\"maxDevices\":" + String(ZigbeeUart::kMaxDevices) + ",";
+  json += "\"mqttTopic\":\"" + jsonEscape(zb.mqttBaseTopic()) + "/zigbee\",";
+  json += "\"zoneSensors\":[";
+  for (uint8_t z = 1; z <= 3; ++z) {
+    if (z > 1) json += ",";
+    json += "{\"key\":\"" + jsonEscape(cfg.zigbeeZoneSensor(z)) + "\",\"temperature\":"
+         + jsonFloat(zb.sensorTemperature(cfg.zigbeeZoneSensor(z).c_str(), nowMs))
+         + ",\"validSensors\":" + String(zb.zoneSourceValidCount(cfg.zigbeeZoneSensor(z).c_str(), nowMs)) + "}";
+  }
+  json += "],\"devices\":[";
+  for (size_t i = 0; i < zb.deviceCount(); ++i) {
+    const ZigbeeDevice* d = zb.deviceAt(i);
+    if (!d) break;
+    if (i) json += ",";
+    const int32_t tAge = ZigbeeUart::ageSec(d->lastTempMs, nowMs);
+    const int32_t seenAge = ZigbeeUart::ageSec(d->lastSeenMs, nowMs);
+    json += "{\"key\":\"" + jsonEscape(String(d->key)) + "\"";
+    json += ",\"ieee\":" + (d->hasIeee ? "\"" + String(d->key) + "\"" : String("null"));
+    json += ",\"src\":" + (d->src[0] ? "\"" + jsonEscape(String(d->src)) + "\"" : String("null"));
+    json += ",\"ep\":" + String(d->ep);
+    json += ",\"alias\":\"" + jsonEscape(String(d->alias)) + "\"";
+    json += ",\"name\":\"" + jsonEscape(String(d->displayName())) + "\"";
+    json += ",\"model\":\"" + jsonEscape(String(d->model)) + "\"";
+    json += ",\"manufacturer\":\"" + jsonEscape(String(d->manuf)) + "\"";
+    json += ",\"temp\":" + jsonFloat(d->temp, 2);
+    json += ",\"hum\":" + jsonFloat(d->hum);
+    json += ",\"press\":" + jsonFloat(d->press);
+    json += ",\"batt\":" + (d->batt >= 0 ? String(d->batt) : String("null"));
+    json += ",\"volt\":" + (d->volt >= 0 ? String(d->volt) : String("null"));
+    json += ",\"tempAgeSec\":" + (tAge >= 0 ? String(tAge) : String("null"));
+    json += ",\"lastSeenSec\":" + (seenAge >= 0 ? String(seenAge) : String("null"));
+    json += ",\"online\":" + String(d->online ? "true" : "false");
+    json += ",\"ready\":" + String(d->ready ? "true" : "false");
+    json += "}";
+  }
+  json += "]}";
+  return json;
+}
+
 static String satelliteZoneJson(FrisquetManager& manager, uint8_t index) {
   auto& cfg = manager.config();
   Zone* zones[] = {&manager.connect().getZone1(), &manager.connect().getZone2(), &manager.connect().getZone3()};
@@ -677,6 +760,7 @@ static String satelliteZoneJson(FrisquetManager& manager, uint8_t index) {
   json = "{\"id\":" + String(index + 1);
   json += ",\"enabled\":" + String(enabled[index] ? "true" : "false");
   json += ",\"source\":\"" + String(source) + "\"";
+  json += ",\"zigbee\":" + String(zone.sondeZigbee() ? "true" : "false");
   json += ",\"editable\":" + String(reason.isEmpty() ? "true" : "false");
   json += ",\"reason\":\"" + jsonEscape(reason) + "\"";
   json += ",\"associated\":" + String(!virtuel || satellites[index]->estAssocie() ? "true" : "false");
@@ -705,9 +789,10 @@ void Portal::handleSatellitePage() {
 
 void Portal::handleGetSatellite() {
   String json;
-  json.reserve(2200);
+  json.reserve(2800);
   json = "{\"ok\":true,\"clock\":";
   json += timeStatus() != timeNotSet && year() >= 2020 ? jsonHeureLocale(now()) : String("null");
+  json += ",\"zigbee\":" + zigbeeStateJson(_frisquetManager);
   json += ",\"zones\":[";
   for(uint8_t i = 0; i < 3; ++i) {
     if(i) json += ",";
@@ -716,6 +801,225 @@ void Portal::handleGetSatellite() {
   json += "]}";
   _srv.sendHeader("Cache-Control", "no-store");
   _srv.send(200, "application/json; charset=utf-8", json);
+}
+
+void Portal::handleGetZigbee() {
+  _srv.sendHeader("Cache-Control", "no-store");
+  _srv.send(200, "application/json; charset=utf-8",
+            "{\"ok\":true,\"zigbee\":" + zigbeeStateJson(_frisquetManager) + "}");
+}
+
+void Portal::handlePostZigbee() {
+  if (_srv.method() != HTTP_POST) {
+    _srv.send(405, "application/json; charset=utf-8", "{\"ok\":false,\"err\":\"Méthode non autorisée\"}");
+    return;
+  }
+
+  JsonDocument doc;
+  const String body = _srv.hasArg("plain") ? _srv.arg("plain") : String();
+  if (body.length() && body[0] == '{') {
+    if (body.length() > 512 || deserializeJson(doc, body) || !doc.is<JsonObject>()) {
+      _srv.send(400, "application/json; charset=utf-8", "{\"ok\":false,\"err\":\"JSON invalide.\"}");
+      return;
+    }
+  } else {
+    for (const char* champ : {"cmd", "duration", "enabled", "rxPin", "txPin", "swapPins", "timeoutSec", "zone1", "zone2", "zone3",
+                              "zone1Sensor", "zone2Sensor", "zone3Sensor", "aliasKey", "alias"}) {
+      if (_srv.hasArg(champ)) doc[champ] = _srv.arg(champ);
+    }
+  }
+
+  auto refuser = [this](int status, const String& message) {
+    _srv.send(status, "application/json; charset=utf-8", "{\"ok\":false,\"err\":\"" + jsonEscape(message) + "\"}");
+  };
+
+  auto& cfg = _frisquetManager.config();
+  auto& zb = _frisquetManager.zigbee();
+
+  // Action directe : inversion rapide RX/TX ou commande JSON vers l'ESP32-H2.
+  if (!doc["cmd"].isNull()) {
+    if (!doc["cmd"].is<const char*>()) {
+      refuser(400, "Commande invalide.");
+      return;
+    }
+    const String cmd = doc["cmd"].as<const char*>();
+    if (cmd == "swap_pins") {
+      if (!zb.swapPinsAndRestart()) {
+        refuser(400, "Impossible d'inverser les broches RX/TX.");
+        return;
+      }
+      _srv.sendHeader("Cache-Control", "no-store");
+      _srv.send(200, "application/json; charset=utf-8",
+                "{\"ok\":true,\"msg\":\"Broches UART1 inversées (RX=" + String(zb.actualRxPin())
+                + ", TX=" + String(zb.actualTxPin()) + ").\",\"zigbee\":" + zigbeeStateJson(_frisquetManager) + "}");
+      return;
+    }
+    if (!ZigbeeUart::validCommand(cmd.c_str())) {
+      refuser(400, "Commande H2 inconnue (attendu : status, devices, permit_join ou factory_reset).");
+      return;
+    }
+    int duration = -1;
+    JsonVariantConst durationVar = doc["duration"];
+    if (!durationVar.isNull()) {
+      if (cmd != "permit_join") {
+        refuser(400, "Seule la commande permit_join accepte une durée.");
+        return;
+      }
+      long parsed = -1;
+      if (durationVar.is<long>() && !durationVar.is<bool>()) {
+        parsed = durationVar.as<long>();
+      } else if (durationVar.is<const char*>()) {
+        char* endPtr = nullptr;
+        const char* text = durationVar.as<const char*>();
+        parsed = strtol(text, &endPtr, 10);
+        if (!text[0] || !endPtr || *endPtr != '\0') parsed = -1;
+      }
+      if (parsed < 0 || parsed > 254) {
+        refuser(400, "Durée permit_join invalide (0..254 s).");
+        return;
+      }
+      duration = static_cast<int>(parsed);
+    }
+    if (!cfg.useZigbee() || !zb.isInitialized()) {
+      refuser(409, "La liaison Zigbee UART1 est désactivée ou non initialisée.");
+      return;
+    }
+    if (!zb.sendCommand(cmd.c_str(), duration)) {
+      refuser(500, "Échec d'écriture sur UART1.");
+      return;
+    }
+    _srv.sendHeader("Cache-Control", "no-store");
+    _srv.send(200, "application/json; charset=utf-8",
+              "{\"ok\":true,\"msg\":\"Commande '" + jsonEscape(cmd) + "' envoyée à l'ESP32-H2.\",\"zigbee\":"
+              + zigbeeStateJson(_frisquetManager) + "}");
+    return;
+  }
+
+  // Nom personnalisé d'une sonde (persisté en NVS, republication de la discovery Home Assistant).
+  if (!doc["aliasKey"].isNull()) {
+    const char* key = doc["aliasKey"].as<const char*>();
+    const char* alias = doc["alias"].isNull() ? "" : doc["alias"].as<const char*>();
+    if (!key || !alias || !zb.setAlias(key, alias)) {
+      refuser(400, "Alias invalide (32 caractères maximum, sonde inconnue ou liste pleine).");
+      return;
+    }
+    _srv.sendHeader("Cache-Control", "no-store");
+    _srv.send(200, "application/json; charset=utf-8",
+              "{\"ok\":true,\"msg\":\"Nom de la sonde enregistré.\",\"zigbee\":" + zigbeeStateJson(_frisquetManager) + "}");
+    return;
+  }
+
+  String nextSensor[3];
+  bool hasSensor = false;
+  for (uint8_t z = 1; z <= 3; ++z) {
+    const String champ = "zone" + String(z) + "Sensor";
+    nextSensor[z - 1] = cfg.zigbeeZoneSensor(z);
+    JsonVariantConst v = doc[champ.c_str()];
+    if (v.isNull()) continue;
+    const char* key = v.as<const char*>();
+    if (!key || !ZigbeeUart::validZoneSource(key)) {
+      refuser(400, "Sonde Zigbee invalide pour la zone " + String(z)
+                   + " (auto, IEEE ou fusion min:/max:/avg: de 2 à "
+                   + String(ZigbeeUart::kMaxFusionSensors) + " sondes).");
+      return;
+    }
+    nextSensor[z - 1] = key;
+    hasSensor = true;
+  }
+
+  auto readBoolField = [&](const char* key, bool current, bool& out, bool& present) -> bool {
+    JsonVariantConst v = doc[key];
+    if (v.isNull()) { out = current; present = false; return true; }
+    present = true;
+    if (v.is<bool>()) { out = v.as<bool>(); return true; }
+    if (v.is<const char*>()) {
+      String s = v.as<const char*>();
+      out = parseBoolArg(s, current);
+      return true;
+    }
+    return false;
+  };
+  auto readIntField = [&](const char* key, int current, int& out, bool& present) -> bool {
+    JsonVariantConst v = doc[key];
+    if (v.isNull()) { out = current; present = false; return true; }
+    present = true;
+    if (v.is<long>() && !v.is<bool>()) { out = static_cast<int>(v.as<long>()); return true; }
+    if (v.is<const char*>()) {
+      String s = v.as<const char*>();
+      s.trim();
+      char* end = nullptr;
+      const long parsed = strtol(s.c_str(), &end, 10);
+      if (s.length() && end && *end == '\0') { out = static_cast<int>(parsed); return true; }
+    }
+    return false;
+  };
+
+  bool hasEnabled = false, hasSwap = false, hasRx = false, hasTx = false, hasTimeout = false;
+  bool hasZ1 = false, hasZ2 = false, hasZ3 = false;
+  bool nextEnabled = cfg.useZigbee(), nextSwap = cfg.zigbeeSwapPins();
+  bool nextZ1 = cfg.useZigbeeZone(1), nextZ2 = cfg.useZigbeeZone(2), nextZ3 = cfg.useZigbeeZone(3);
+  int nextRx = cfg.zigbeeRxPin(), nextTx = cfg.zigbeeTxPin(), nextTimeout = cfg.zigbeeTimeoutSec();
+
+  if (!readBoolField("enabled", nextEnabled, nextEnabled, hasEnabled)
+      || !readBoolField("swapPins", nextSwap, nextSwap, hasSwap)
+      || !readBoolField("zone1", nextZ1, nextZ1, hasZ1)
+      || !readBoolField("zone2", nextZ2, nextZ2, hasZ2)
+      || !readBoolField("zone3", nextZ3, nextZ3, hasZ3)
+      || !readIntField("rxPin", nextRx, nextRx, hasRx)
+      || !readIntField("txPin", nextTx, nextTx, hasTx)
+      || !readIntField("timeoutSec", nextTimeout, nextTimeout, hasTimeout)) {
+    refuser(400, "Paramètre Zigbee invalide.");
+    return;
+  }
+
+  if (!hasEnabled && !hasSwap && !hasRx && !hasTx && !hasTimeout && !hasZ1 && !hasZ2 && !hasZ3 && !hasSensor) {
+    refuser(400, "Aucun réglage ou commande fourni.");
+    return;
+  }
+
+  if (nextRx < 0 || nextRx > 48 || nextTx < 0 || nextTx > 48) {
+    refuser(400, "Broches GPIO hors plage (0..48).");
+    return;
+  }
+  if (nextTimeout < static_cast<int>(ZigbeeUart::kMinTimeoutSec)
+      || nextTimeout > static_cast<int>(ZigbeeUart::kMaxTimeoutSec)) {
+    refuser(400, "Le délai d'expiration doit être compris entre 60 et 7200 secondes.");
+    return;
+  }
+
+  const uint8_t effRx = nextSwap ? static_cast<uint8_t>(nextTx) : static_cast<uint8_t>(nextRx);
+  const uint8_t effTx = nextSwap ? static_cast<uint8_t>(nextRx) : static_cast<uint8_t>(nextTx);
+  const bool ds18Active = cfg.useSondeExterieure() && cfg.useDS18B20();
+  if (nextEnabled && !ZigbeeUart::validPins(effRx, effTx, ds18Active)) {
+    refuser(400, "Broches UART1 invalides ou déjà réservées par la radio, l'écran OLED ou l'USB/UART0.");
+    return;
+  }
+
+  const bool uartChanged = (nextEnabled != cfg.useZigbee())
+      || (nextSwap != cfg.zigbeeSwapPins())
+      || (static_cast<uint8_t>(nextRx) != cfg.zigbeeRxPin())
+      || (static_cast<uint8_t>(nextTx) != cfg.zigbeeTxPin());
+
+  cfg.useZigbee(nextEnabled);
+  cfg.zigbeeRxPin(static_cast<uint8_t>(nextRx));
+  cfg.zigbeeTxPin(static_cast<uint8_t>(nextTx));
+  cfg.zigbeeSwapPins(nextSwap);
+  cfg.zigbeeTimeoutSec(static_cast<uint16_t>(nextTimeout));
+  cfg.useZigbeeZone(1, nextZ1);
+  cfg.useZigbeeZone(2, nextZ2);
+  cfg.useZigbeeZone(3, nextZ3);
+  for (uint8_t z = 1; z <= 3; ++z) cfg.zigbeeZoneSensor(z, nextSensor[z - 1]);
+
+  zb.syncZonesConfig();
+  if (uartChanged) {
+    zb.reconfigure();
+  }
+  cfg.save();
+
+  _srv.sendHeader("Cache-Control", "no-store");
+  _srv.send(200, "application/json; charset=utf-8",
+            "{\"ok\":true,\"msg\":\"Configuration Zigbee appliquée.\",\"zigbee\":"
+            + zigbeeStateJson(_frisquetManager) + "}");
 }
 
 // Champ numérique facultatif : absent = NAN, illisible = false.
@@ -997,17 +1301,22 @@ void Portal::handleDashboard() {
   json += "\"openMeteo\":" + String(cfg.useOpenMeteo() ? "true" : "false") + ",";
   json += "\"temperature\":" + jsonFloat(_frisquetManager.sondeExterieure().getTemperatureExterieure());
   json += "},";
+  json += "\"zigbee\":" + zigbeeStateJson(_frisquetManager) + ",";
 
   json += "\"zones\":[";
   auto appendZone = [&](uint8_t id, bool enabled, Zone& zone) {
     const char* source = "Satellite physique";
-    if (zone.getSource() == Zone::SOURCE::CONNECT) source = "Connect";
-    else if (zone.getSource() == Zone::SOURCE::SATELLITE_VIRTUEL) source = "Satellite virtuel";
+    if (zone.getSource() == Zone::SOURCE::CONNECT) {
+      source = zone.sondeZigbee() ? "Connect · Sonde Zigbee" : "Connect";
+    } else if (zone.getSource() == Zone::SOURCE::SATELLITE_VIRTUEL) {
+      source = zone.sondeZigbee() ? "Satellite virtuel · Sonde Zigbee" : "Satellite virtuel";
+    }
 
     json += "{";
     json += "\"id\":" + String(id) + ",";
     json += "\"enabled\":" + String(enabled ? "true" : "false") + ",";
     json += "\"source\":\"" + String(source) + "\",";
+    json += "\"zigbee\":" + String(zone.sondeZigbee() ? "true" : "false") + ",";
     json += "\"mode\":\"" + jsonEscape(zone.getNomMode()) + "\",";
     json += "\"boost\":" + String(zone.boostActif() ? "true" : "false") + ",";
     json += "\"ambientTemperature\":" + jsonFloat(zone.getTemperatureAmbiante()) + ",";
@@ -1118,7 +1427,22 @@ void Portal::handleGetConfig() {
   json += "\"useSatelliteVirtualZ2\":" +
           String(_frisquetManager.config().useSatelliteVirtualZ2() ? "true" : "false") + ",";
   json += "\"useSatelliteVirtualZ3\":" +
-          String(_frisquetManager.config().useSatelliteVirtualZ3() ? "true" : "false");
+          String(_frisquetManager.config().useSatelliteVirtualZ3() ? "true" : "false") + ",";
+
+  // Sonde Zigbee UART1 (ESP32-H2)
+  json += "\"useZigbee\":" +
+          String(_frisquetManager.config().useZigbee() ? "true" : "false") + ",";
+  json += "\"zigbeeRxPin\":" + String(_frisquetManager.config().zigbeeRxPin()) + ",";
+  json += "\"zigbeeTxPin\":" + String(_frisquetManager.config().zigbeeTxPin()) + ",";
+  json += "\"zigbeeSwapPins\":" +
+          String(_frisquetManager.config().zigbeeSwapPins() ? "true" : "false") + ",";
+  json += "\"zigbeeTimeoutSec\":" + String(_frisquetManager.config().zigbeeTimeoutSec()) + ",";
+  json += "\"useZigbeeZ1\":" +
+          String(_frisquetManager.config().useZigbeeZone(1) ? "true" : "false") + ",";
+  json += "\"useZigbeeZ2\":" +
+          String(_frisquetManager.config().useZigbeeZone(2) ? "true" : "false") + ",";
+  json += "\"useZigbeeZ3\":" +
+          String(_frisquetManager.config().useZigbeeZone(3) ? "true" : "false");
 
   json += "}";
   _srv.send(200, "application/json; charset=utf-8", json);
@@ -1403,6 +1727,63 @@ void Portal::handlePostConfig() {
     bool cur = _frisquetManager.config().useSatelliteVirtualZ3();
     bool v = parseBoolArg(_srv.arg("useSatelliteVirtualZ3"), cur);
     _frisquetManager.config().useSatelliteVirtualZ3(v);
+  }
+
+  // Coordinateur Zigbee UART1 (ESP32-H2) : valider avant mutation définitive.
+  {
+    bool nextZigbee = cfg.useZigbee();
+    if (_srv.hasArg("useZigbee")) nextZigbee = parseBoolArg(_srv.arg("useZigbee"), nextZigbee);
+    bool nextSwap = cfg.zigbeeSwapPins();
+    if (_srv.hasArg("zigbeeSwapPins")) nextSwap = parseBoolArg(_srv.arg("zigbeeSwapPins"), nextSwap);
+    int nextRx = cfg.zigbeeRxPin();
+    int nextTx = cfg.zigbeeTxPin();
+    if (_srv.hasArg("zigbeeRxPin")) {
+      String s = _srv.arg("zigbeeRxPin"); s.trim();
+      char* end = nullptr;
+      long v = strtol(s.c_str(), &end, 10);
+      if (!s.length() || !end || *end != '\0' || v < 0 || v > 48) {
+        _srv.send(400, "application/json; charset=utf-8", "{\"ok\":false,\"err\":\"Broche RX Zigbee invalide (0..48)\"}");
+        return;
+      }
+      nextRx = static_cast<int>(v);
+    }
+    if (_srv.hasArg("zigbeeTxPin")) {
+      String s = _srv.arg("zigbeeTxPin"); s.trim();
+      char* end = nullptr;
+      long v = strtol(s.c_str(), &end, 10);
+      if (!s.length() || !end || *end != '\0' || v < 0 || v > 48) {
+        _srv.send(400, "application/json; charset=utf-8", "{\"ok\":false,\"err\":\"Broche TX Zigbee invalide (0..48)\"}");
+        return;
+      }
+      nextTx = static_cast<int>(v);
+    }
+    int nextTimeout = cfg.zigbeeTimeoutSec();
+    if (_srv.hasArg("zigbeeTimeoutSec")) {
+      String s = _srv.arg("zigbeeTimeoutSec"); s.trim();
+      char* end = nullptr;
+      long v = strtol(s.c_str(), &end, 10);
+      if (!s.length() || !end || *end != '\0' || v < 60 || v > 7200) {
+        _srv.send(400, "application/json; charset=utf-8", "{\"ok\":false,\"err\":\"Expiration Zigbee invalide (60..7200 s)\"}");
+        return;
+      }
+      nextTimeout = static_cast<int>(v);
+    }
+    const uint8_t effRx = nextSwap ? static_cast<uint8_t>(nextTx) : static_cast<uint8_t>(nextRx);
+    const uint8_t effTx = nextSwap ? static_cast<uint8_t>(nextRx) : static_cast<uint8_t>(nextTx);
+    const bool ds18Active = cfg.useSondeExterieure() && cfg.useDS18B20();
+    if (nextZigbee && !ZigbeeUart::validPins(effRx, effTx, ds18Active)) {
+      _srv.send(400, "application/json; charset=utf-8",
+                "{\"ok\":false,\"err\":\"Broches UART1 Zigbee invalides ou réservées par la carte\"}");
+      return;
+    }
+    cfg.useZigbee(nextZigbee);
+    cfg.zigbeeRxPin(static_cast<uint8_t>(nextRx));
+    cfg.zigbeeTxPin(static_cast<uint8_t>(nextTx));
+    cfg.zigbeeSwapPins(nextSwap);
+    cfg.zigbeeTimeoutSec(static_cast<uint16_t>(nextTimeout));
+    if (_srv.hasArg("useZigbeeZ1")) cfg.useZigbeeZone(1, parseBoolArg(_srv.arg("useZigbeeZ1"), cfg.useZigbeeZone(1)));
+    if (_srv.hasArg("useZigbeeZ2")) cfg.useZigbeeZone(2, parseBoolArg(_srv.arg("useZigbeeZ2"), cfg.useZigbeeZone(2)));
+    if (_srv.hasArg("useZigbeeZ3")) cfg.useZigbeeZone(3, parseBoolArg(_srv.arg("useZigbeeZ3"), cfg.useZigbeeZone(3)));
   }
 
   if (_srv.hasArg("developerMode")) {

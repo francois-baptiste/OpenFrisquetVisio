@@ -155,10 +155,7 @@ void Zone::begin() {
         _mqttEntities.temperatureAmbiante.set("mode", "box");
         _mqttEntities.temperatureAmbiante.set("step", "0.1");
         _mqttEntities.temperatureAmbiante.commandTopic = MqttTopic(MqttManager::compose({device->baseTopic, "z" + String(getNumeroZone()),"temperatureAmbiante", "set"}), 0, true);
-        mqtt().onCommand(_mqttEntities.temperatureAmbiante, [&](const String& payload) {
-        float temperature;
-        if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) appliquerTemperatureAmbiante(temperature);
-        });
+        mqtt().onCommand(_mqttEntities.temperatureAmbiante, [this](const String& payload) { commandeAmbiante(payload); });
     }
     mqtt().removeEntityDiscovery(*device, _mqttEntities.temperatureAmbiante,
         _mqttEntities.temperatureAmbiante.component == "number" ? "sensor" : "number");
@@ -722,11 +719,16 @@ bool Zone::appliquerTemperatureBoost(float temperature, const char** erreur) {
     return true;
 }
 
+void Zone::commandeAmbiante(const String& payload) {
+    float temperature;
+    if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) appliquerTemperatureAmbiante(temperature);
+}
+
 bool Zone::appliquerTemperatureAmbiante(float temperature, const char** erreur) {
     // Mêmes bornes que l'entité découverte (0 à 50 °C).
     const char* refus = _source != SOURCE::SATELLITE_VIRTUEL ? "La température ambiante n'est saisissable que pour un satellite virtuel."
         : _sondeZigbee ? "Cette zone utilise la sonde Zigbee UART comme température ambiante."
-        : (!isfinite(temperature) || temperature < 0 || temperature > 50)
+        : !(isfinite(temperature) && temperature >= 0 && temperature <= 50)
             ? "La température ambiante doit être comprise entre 0 et 50 °C." : nullptr;
     if(refus) {
         if(erreur) *erreur = refus;
@@ -758,10 +760,7 @@ void Zone::setSondeZigbee(bool actif) {
             _mqttEntities.temperatureAmbiante.set("step", "0.1");
             _mqttEntities.temperatureAmbiante.commandTopic = MqttTopic(
                 MqttManager::compose({device->baseTopic, "z" + String(getNumeroZone()), "temperatureAmbiante", "set"}), 0, true);
-            mqtt().onCommand(_mqttEntities.temperatureAmbiante, [this](const String& payload) {
-                float temperature;
-                if(NumberParsing::finiteDecimal(payload.c_str(), temperature)) appliquerTemperatureAmbiante(temperature);
-            });
+            mqtt().onCommand(_mqttEntities.temperatureAmbiante, [this](const String& payload) { commandeAmbiante(payload); });
         } else {
             _mqttEntities.temperatureAmbiante.commandTopic = MqttTopic();
             _mqttEntities.temperatureAmbiante.extraFields.erase("min");

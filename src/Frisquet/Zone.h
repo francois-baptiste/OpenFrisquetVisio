@@ -222,6 +222,8 @@ class Zone {
             return true;
         }
         bool definirPreset(const String& preset);
+        // Commande MQTT de la température ambiante (satellite virtuel saisi à la main).
+        void commandeAmbiante(const String& payload);
         bool definirConsigne(float temperature);
         bool programmeLocal() const { return _source != SOURCE::CONNECT; }
         bool programmeDisponible() const;

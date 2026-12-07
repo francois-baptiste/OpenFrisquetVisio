@@ -69,7 +69,7 @@ test('session : un éditeur peut garder la page ouverte et libérer chaque requ�
 });
 
 test('session : chaque page du portail charge le script avant ses propres appels',()=>{
-  assert.deepEqual(pages,['index','logs','memory','programming','radio-logs','settings']);
+  assert.deepEqual(pages,['index','logs','memory','programming','radio-logs','satellite','settings']);
   for(const name of pages) {
     const html=web(name+'.html'),tag=html.indexOf('<script src="/session.js"></script>');
     assert.ok(tag>=0 && tag<html.indexOf('</head>'),name);

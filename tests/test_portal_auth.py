@@ -116,14 +116,14 @@ struct Callback {
     void run(){assert(invoke);invoke(context);}
 };
 struct WebServer {
-    struct Route { String uri;HTTPMethod method=HTTP_GET;Callback handler,upload; } routes[40];
+    struct Route { String uri;HTTPMethod method=HTTP_GET;Callback handler,upload; } routes[64];
     size_t count=0;Callback notFound;bool cookiesCollected=false,etagsCollected=false;
     String requestUri,cookie,authorization,ifNoneMatch,password,newPassword,confirmation,location,cookieOut,cache,etag,encoding,type,body;
     int code=0;size_t contentLength=0;HTTPMethod requestMethod=HTTP_GET;
     void collectHeaders(const char** keys,size_t n){
         for(size_t i=0;i<n;++i){cookiesCollected|=!strcmp(keys[i],"Cookie");etagsCollected|=!strcmp(keys[i],"If-None-Match");}
     }
-    template<class F> void on(const char* uri,HTTPMethod method,F f){auto& r=routes[count++];r.uri=uri;r.method=method;r.handler.set(f);}
+    template<class F> void on(const char* uri,HTTPMethod method,F f){assert(count<sizeof(routes)/sizeof(routes[0]));auto& r=routes[count++];r.uri=uri;r.method=method;r.handler.set(f);}
     template<class F,class G> void on(const char* uri,HTTPMethod method,F f,G g){on(uri,method,f);routes[count-1].upload.set(g);}
     template<class F> void onNotFound(F f){notFound.set(f);}
     void begin(){}

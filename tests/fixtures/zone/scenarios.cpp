@@ -1538,6 +1538,70 @@ void verifierModeInconnuAccuse() {
     }
 }
 
+// Réglages communs aux commandes MQTT, à la page Satellite virtuel et à la sonde Zigbee.
+void verifierReglagesPartages() {
+    {
+        Banc banc;
+        Zone& z = banc.z1;
+        initialiser(z, Zone::SATELLITE_VIRTUEL);
+        assert(z.appliquerPreset("Confort"));
+        const char* refus = nullptr;
+        assert(z.appliquerTemperatures(21.5f, 18, 7.5f, &refus) && !refus);
+        assert(z.getTemperatureConfort() == 21.5f && z.getTemperatureReduit() == 18 && z.getTemperatureHorsGel() == 7.5f);
+        assert(z.getTemperatureConsigne() == 21.5f);
+        const auto ecritures = Preferences::ecritures;
+        assert(!z.appliquerTemperatures(21.3f, NAN, NAN, &refus) && refus);           // pas de 0,5 °C
+        assert(z.getTemperatureConfort() == 21.5f && Preferences::ecritures == ecritures);
+        refus = nullptr; assert(!z.appliquerTemperatures(31, NAN, NAN, &refus) && refus);
+        refus = nullptr; assert(!z.appliquerTemperatures(4.5f, NAN, NAN, &refus) && refus);
+        refus = nullptr; assert(!z.appliquerTemperatures(17.5f, NAN, NAN, &refus) && refus);   // < Réduit
+        refus = nullptr; assert(!z.appliquerTemperatures(NAN, NAN, 18.5f, &refus) && refus);  // > Réduit
+        refus = nullptr; assert(!z.appliquerTemperatures(NAN, NAN, NAN, &refus) && refus);
+        assert(z.appliquerTemperatures(17, 16, 8) && z.getTemperatureConsigne() == 17);
+        assert(z.appliquerTemperatures(NAN, NAN, 16));                                   // égalités autorisées
+        assert(!z.appliquerTemperatures(20, 20.5f, NAN));
+        assert(!Zone::verifierTemperatures(NAN, NAN, NAN));
+        // Boost : supplément 0,5–5 °C, consigne plafonnée à 30 °C.
+        assert(z.appliquerTemperatures(28, 16, 8));
+        assert(z.appliquerPreset("Boost") && z.getTemperatureConsigne() == 30);
+        assert(z.appliquerTemperatureBoost(1.5f) && z.getTemperatureBoost() == 1.5f && z.getTemperatureConsigne() == 29.5f);
+        assert(!z.appliquerTemperatureBoost(0) && !z.appliquerTemperatureBoost(5.5f) && !z.appliquerTemperatureBoost(1.2f));
+        assert(z.getTemperatureBoost() == 1.5f);
+        // Ambiante saisie : satellite virtuel uniquement, bornes de l'entité découverte (0 à 50 °C).
+        assert(z.appliquerTemperatureAmbiante(19.46f) && std::fabs(z.getTemperatureAmbiante() - 19.5f) < 0.001f);
+        assert(z.getDerniereAmbiante());
+        assert(!z.appliquerTemperatureAmbiante(NAN) && !z.appliquerTemperatureAmbiante(60) && !z.appliquerTemperatureAmbiante(-3));
+        assert(z.getNomRegime() == "Confort");
+        assert(z.appliquerPreset("Hors Gel") && z.getNomRegime() == "Hors Gel" && z.getTemperatureConsigne() == 8);
+        // Sonde Zigbee : seule source de l'ambiante tant qu'elle est active.
+        z.setSondeZigbee(true);
+        assert(!z.appliquerTemperatureAmbiante(20));
+        assert(z.actualiserAmbianteZigbee(21.04f) && std::fabs(z.getTemperatureAmbiante() - 21.0f) < 0.001f);
+        assert(!z.actualiserAmbianteZigbee(NAN) && !z.actualiserAmbianteZigbee(75));
+        z.expirerAmbianteZigbee();
+        assert(std::isnan(z.getTemperatureAmbiante()));
+        z.setSondeZigbee(false);
+        z.setPilotageActif(false);
+        refus = nullptr; assert(!z.appliquerTemperatures(20, NAN, NAN, &refus) && refus);
+        assert(!z.appliquerTemperatureBoost(2) && (z.capacitesPilotage() & 1) == 0);
+        Zone& physique = banc.z2;
+        initialiser(physique, Zone::SATELLITE_PHYSIQUE);
+        assert(!physique.appliquerTemperatureAmbiante(20) && !physique.actualiserAmbianteZigbee(20));
+    }
+    {
+        // Connect : les températures modifiées ensemble partent dans la même demande,
+        // et l'ordre Hors Gel <= Réduit <= Confort se vérifie sur la demande en cours.
+        Banc banc;
+        preparerConnect(banc);
+        Zone& z = banc.z1;
+        assert(z.appliquerTemperatures(21, 16, NAN));
+        assert(z.enAttente() && z.getTemperatureConfort() == 20 && z.getTemperatureReduit() == 17);
+        assert(z.demande().confort == 21 && z.demande().reduit == 16 && z.demande().horsGel == 8);
+        assert(!z.appliquerTemperatures(NAN, NAN, 16.5f));
+        assert(z.demande().horsGel == 8);
+    }
+}
+
 int main(int argc, char** argv) {
     verifierStatutChaudiereConnect();
     verifierProfilPac();
@@ -1556,6 +1620,7 @@ int main(int argc, char** argv) {
     verifierCreneaux();
     verifierOptions();
     verifierModesLocaux();
+    verifierReglagesPartages();
     verifierDerogationApresRedemarrage();
     verifierAccuses();
     verifierModeInconnuAccuse();

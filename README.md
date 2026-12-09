@@ -4,6 +4,13 @@
 Ce projet permet à un ESP32 de dialoguer directement avec votre chaudière Frisquet,  
 de récupérer les informations en temps réel et de les exposer à **Home Assistant via MQTT**.
 
+> **Fork** de [FreedomNX/OpenFrisquetVisio](https://github.com/FreedomNX/OpenFrisquetVisio)
+> (branche `feature/portail-satellite-virtuel`) : satellite virtuel piloté par
+> page web, API REST et MQTT, et passerelle Zigbee multi-sondes via un ESP32-H2
+> SuperMini, dont le firmware est publié dans
+> [esp32h2-zigbee-uart](https://github.com/francois-baptiste/esp32h2-zigbee-uart).
+> Voir [Passerelle Zigbee multi-sondes](#-passerelle-zigbee-multi-sondes-esp32-h2-en-uart1).
+
 Les notes intégrées au code sont décrites dans [CHANGELOG.md](CHANGELOG.md).
 L'[historique des versions publiées](https://github.com/FreedomNX/OpenFrisquetVisio/releases/latest/download/CHANGELOG.md)
 est généré automatiquement et joint aux releases.
@@ -285,7 +292,7 @@ bloquer jusqu'à ~3 s.
 ### 📡 Passerelle Zigbee multi-sondes (ESP32-H2 en UART1)
 
 Sur Heltec WiFi LoRa 32 V3/V4, un **ESP32-H2 SuperMini** configuré en coordinateur
-Zigbee autonome ([esp32h2-zigbee-uart](https://github.com/francois-baptiste/esp32h2-zigbee-uart))
+Zigbee autonome (firmware ESP-IDF [esp32h2-zigbee-uart](https://github.com/francois-baptiste/esp32h2-zigbee-uart) : brochage, appairage, protocole série)
 peut être relié directement sur `Serial1` (`115200` bauds, `8N1`). OpenFrisquetVisio
 devient alors une passerelle Zigbee → MQTT complète (avec Home Assistant Auto-Discovery)
 et peut alimenter chaque zone avec la sonde de son choix, sans LiXee-Box.

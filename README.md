@@ -295,7 +295,7 @@ Sur Heltec WiFi LoRa 32 V3/V4, un **ESP32-H2 SuperMini** configuré en coordinat
 Zigbee autonome (firmware ESP-IDF [esp32h2-zigbee-uart](https://github.com/francois-baptiste/esp32h2-zigbee-uart) : brochage, appairage, protocole série)
 peut être relié directement sur `Serial1` (`115200` bauds, `8N1`). OpenFrisquetVisio
 devient alors une passerelle Zigbee → MQTT complète (avec Home Assistant Auto-Discovery)
-et peut alimenter chaque zone avec la sonde de son choix, sans LiXee-Box.
+et peut alimenter chaque zone avec la sonde de son choix.
 
 - `GPIO19` = RX Heltec (relié au TX / `GPIO24` de l'ESP32-H2)
 - `GPIO20` = TX Heltec (relié au RX / `GPIO23` de l'ESP32-H2)
